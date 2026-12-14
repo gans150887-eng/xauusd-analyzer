@@ -10,6 +10,7 @@ import mt5_gateway
 from xauusd_analyzer import (
     add_indicators,
     backtest,
+    make_console,
     render_close_chart,
     test_api_connection,
     validate_bars,
@@ -17,6 +18,15 @@ from xauusd_analyzer import (
 
 
 class AnalyzerFeatureTests(unittest.TestCase):
+    def test_premium_theme_defines_gold_accent_and_signal_colors(self):
+        console = make_console()
+
+        accent = console.get_style("accent").color.get_truecolor()
+        self.assertEqual((accent.red, accent.green, accent.blue), (214, 168, 79))
+        self.assertEqual(console.get_style("positive").color.name, "green")
+        self.assertEqual(console.get_style("negative").color.name, "red")
+        self.assertEqual(console.get_style("neutral").color.name, "yellow")
+
     def test_accurate_connection_reports_accessible_database_count(self):
         response = unittest.mock.Mock()
         response.status_code = 200

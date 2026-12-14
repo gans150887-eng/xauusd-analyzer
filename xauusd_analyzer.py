@@ -13,6 +13,8 @@ import pandas as pd
 import requests
 from rich.console import Console
 from rich.panel import Panel
+from rich.theme import Theme
+from rich.text import Text
 from rich.table import Table
 
 
@@ -35,6 +37,21 @@ TWELVE_DATA_OUTPUTSIZES = {
     "compact": 100,
     "full": 5000,
 }
+PREMIUM_THEME = Theme(
+    {
+        "primary": "bold cyan",
+        "accent": "bold #D6A84F",
+        "positive": "bold green",
+        "negative": "bold red",
+        "neutral": "bold yellow",
+        "chart": "bright_cyan",
+        "muted": "dim",
+    }
+)
+
+
+def make_console(stderr: bool = False) -> Console:
+    return Console(stderr=stderr, theme=PREMIUM_THEME, highlight=False)
 
 
 def request_time_series(
@@ -383,11 +400,15 @@ def display_result(
     console: Console,
     source: str = "Twelve Data",
 ) -> None:
-    signal_styles = {"BUY": "green", "SELL": "red", "WAIT": "yellow"}
+    signal_styles = {
+        "BUY": "positive",
+        "SELL": "negative",
+        "WAIT": "neutral",
+    }
     signal = result["signal"]
     signal_style = signal_styles[signal]
 
-    table = Table(show_header=True, header_style="bold cyan")
+    table = Table(show_header=True, header_style="accent", border_style="cyan")
     table.add_column("Indikator")
     table.add_column("Nilai", justify="right")
     table.add_row("Harga", f"{result['price']:.2f}")
@@ -415,21 +436,26 @@ def display_result(
         Panel(
             table,
             title=f"XAU/USD | {interval} | {source} | candle {candle_time}",
-            border_style="blue",
+            border_style="accent",
         )
     )
     console.print(
         Panel(
-            render_close_chart(result["bars"]),
+            Text(render_close_chart(result["bars"]), style="chart"),
             title="Grafik penutupan",
-            border_style="cyan",
+            border_style="accent",
         )
     )
     console.print(
-        Panel.fit(signal, title="Sinyal", border_style=signal_style, style=f"bold {signal_style}")
+        Panel.fit(
+            signal,
+            title="[accent]SINYAL[/accent]",
+            border_style=signal_style,
+            style=f"bold {signal_style}",
+        )
     )
     console.print(
-        "[dim]Sinyal teknikal dapat keliru, tidak menjamin hasil, dan bukan rekomendasi finansial.[/dim]"
+        "[muted]Sinyal teknikal dapat keliru, tidak menjamin hasil, dan bukan rekomendasi finansial.[/muted]"
     )
 
 
@@ -438,24 +464,26 @@ def display_backtest(result: dict, console: Console) -> None:
         f"{result['profit_factor']:.2f}" if result["profit_factor"] is not None else "n/a"
     )
     summary = Table(show_header=False, box=None)
-    summary.add_column("Metrik", style="cyan")
+    summary.add_column("Metrik", style="primary")
     summary.add_column("Hasil", justify="right")
     summary.add_row("Closed trades", str(result["count"]))
     summary.add_row("Win rate", f"{result['win_rate']:.1f}%")
     summary.add_row("Total return (compounded)", f"{result['total_return_pct']:+.2f}%")
     summary.add_row("Maximum drawdown", f"{result['max_drawdown_pct']:.2f}%")
     summary.add_row("Profit factor", profit_factor)
-    console.print(Panel(summary, title="Backtest historis", border_style="magenta"))
+    console.print(
+        Panel(summary, title="[accent]BACKTEST HISTORIS[/accent]", border_style="accent")
+    )
 
     if result["trades"]:
-        trades = Table(title="Transaksi terakhir")
+        trades = Table(title="[accent]Transaksi terakhir[/accent]", border_style="cyan")
         trades.add_column("Arah")
         trades.add_column("Masuk (UTC)")
         trades.add_column("Keluar (UTC)")
         trades.add_column("P/L")
         trades.add_column("Exit")
         for trade in result["trades"][-10:]:
-            color = "green" if trade["return_pct"] > 0 else "red"
+            color = "positive" if trade["return_pct"] > 0 else "negative"
             trades.add_row(
                 trade["signal"],
                 trade["entry_time"].strftime("%m-%d %H:%M"),
@@ -469,15 +497,15 @@ def display_backtest(result: dict, console: Console) -> None:
 
     if result["open_trade"]:
         trade = result["open_trade"]
-        color = "green" if trade["pnl_pct"] >= 0 else "red"
+        color = "positive" if trade["pnl_pct"] >= 0 else "negative"
         console.print(
             f"Posisi belum tertutup: {trade['signal']} dari {trade['entry']:.2f}, "
             f"mark {trade['mark']:.2f}, P/L belum terealisasi "
             f"[{color}]{trade['pnl_pct']:+.2f}%[/{color}]"
         )
     console.print(
-        "[dim]Simulasi masuk pada open candle berikutnya; SL dianggap lebih dulu jika SL dan TP tersentuh dalam candle yang sama. "
-        "Tidak termasuk spread, komisi, swap, atau slippage.[/dim]"
+        "[muted]Simulasi masuk pada open candle berikutnya; SL dianggap lebih dulu jika SL dan TP tersentuh dalam candle yang sama. "
+        "Tidak termasuk spread, komisi, swap, atau slippage.[/muted]"
     )
 
 
@@ -486,9 +514,11 @@ def display_positions(symbol: str, console: Console) -> None:
 
     positions = get_positions(symbol)
     if not positions:
-        console.print(Panel(f"Tidak ada posisi terbuka untuk {symbol}.", title="MT5"))
+        console.print(
+            Panel(f"Tidak ada posisi terbuka untuk {symbol}.", title="[accent]MT5[/accent]")
+        )
         return
-    table = Table(title=f"Posisi terbuka | {symbol}")
+    table = Table(title=f"[accent]Posisi terbuka | {symbol}[/accent]", border_style="cyan")
     table.add_column("Arah")
     table.add_column("Lot", justify="right")
     table.add_column("Harga masuk", justify="right")
@@ -498,7 +528,7 @@ def display_positions(symbol: str, console: Console) -> None:
     table.add_column("P/L", justify="right")
     for position in positions:
         side = "BUY" if position.type == 0 else "SELL"
-        color = "green" if position.profit >= 0 else "red"
+        color = "positive" if position.profit >= 0 else "negative"
         table.add_row(
             side,
             f"{position.volume:g}",
@@ -624,13 +654,13 @@ def main() -> int:
             try:
                 access_token = getpass.getpass("Masukkan Accurate Online access token: ").strip()
             except EOFError:
-                Console(stderr=True).print(
+                make_console(stderr=True).print(
                     "Error: Accurate access token tidak diberikan.",
                     style="bold red",
                 )
                 return 2
         if not access_token:
-            Console(stderr=True).print(
+            make_console(stderr=True).print(
                 "Error: Accurate access token tidak boleh kosong.",
                 style="bold red",
             )
@@ -643,7 +673,7 @@ def main() -> int:
             else:
                 accurate_status = test_connection(access_token)
         except RuntimeError as error:
-            Console(stderr=True).print(
+            make_console(stderr=True).print(
                 f"Error: {error}",
                 style="bold red",
                 markup=False,
@@ -655,10 +685,10 @@ def main() -> int:
             table.add_column("Nama / alias")
             for database in databases:
                 table.add_row(str(database["id"]), str(database["alias"]))
-            Console().print(table)
-            Console().print(f"Jumlah data usaha: {len(databases)}")
+            make_console().print(table)
+            make_console().print(f"Jumlah data usaha: {len(databases)}")
         else:
-            Console().print(
+            make_console().print(
                 Panel.fit(
                     "[bold green]Koneksi Accurate Online berhasil[/bold green]\n"
                     f"Data usaha yang dapat diakses: {accurate_status['database_count']}",
@@ -670,9 +700,9 @@ def main() -> int:
 
     if args.positions:
         try:
-            display_positions(args.symbol, Console())
+            display_positions(args.symbol, make_console())
         except RuntimeError as error:
-            Console(stderr=True).print(f"Error: {error}", style="bold red", markup=False)
+            make_console(stderr=True).print(f"Error: {error}", style="negative", markup=False)
             return 1
         return 0
 
@@ -694,7 +724,7 @@ def main() -> int:
     try:
         if args.test_connection:
             connection = test_api_connection(api_key)
-            Console().print(
+            make_console().print(
                 Panel.fit(
                     f"[bold green]Koneksi Twelve Data berhasil[/bold green]\n"
                     f"Instrumen: {connection['symbol']}\n"
@@ -722,16 +752,16 @@ def main() -> int:
         result["bars"] = bars.tail(args.chart_bars)
         test_result = backtest(bars) if args.backtest else None
     except (requests.RequestException, RuntimeError, ValueError) as error:
-        Console(stderr=True).print(f"Error: {error}", style="bold red", markup=False)
+        make_console(stderr=True).print(f"Error: {error}", style="negative", markup=False)
         return 1
 
-    display_result(result, args.interval, Console(),
+    display_result(result, args.interval, make_console(),
                    source="Broker MT5" if execute_orders else "Twelve Data")
     if test_result is not None:
-        display_backtest(test_result, Console())
+        display_backtest(test_result, make_console())
     if execute_orders:
         if result["signal"] == "WAIT":
-            Console().print(
+            make_console().print(
                 Panel.fit("Tidak ada order dikirim karena sinyal WAIT.", title="MT5")
             )
         else:
@@ -751,9 +781,9 @@ def main() -> int:
                     require_real_account=not args.execute_demo,
                 )
             except RuntimeError as error:
-                Console(stderr=True).print(f"Order gagal: {error}", style="bold red", markup=False)
+                make_console(stderr=True).print(f"Order gagal: {error}", style="negative", markup=False)
                 return 1
-            Console().print(
+            make_console().print(
                 Panel.fit(
                     f"[bold green]Order diterima broker "
                     f"({'DEMO' if args.execute_demo else 'REAL'})[/bold green]\n"
