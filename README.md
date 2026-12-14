@@ -44,8 +44,26 @@ Laporan backtest diaktifkan dengan `--backtest`. Simulasi menggunakan aturan sin
 python xauusd_analyzer.py --interval 60min --outputsize full --backtest
 ```
 
+## MetaTrader 5
+
+Eksekusi order MT5 opsional dan memerlukan Windows, Python yang kompatibel dengan paket MetaTrader5, serta terminal MT5 broker yang sudah terbuka dan login. Pasang paket di environment Python yang sama:
+
+```bash
+python -m pip install MetaTrader5
+```
+
+`--execute-live` mengirim order sungguhan hanya ketika perintah dijalankan dan sinyal terakhir adalah BUY/SELL. Defaultnya aplikasi tidak pernah mengirim order. Eksekusi hanya berjalan pada akun REAL, memakai simbol `XAUUSDm`, lot tetap `0.02`, harga bid/ask broker, dan memasang SL 1,5x ATR serta TP 3x ATR. Lot dan simbol bisa diganti dengan `--lot-size` dan `--symbol`. Order ditolak jika ada posisi terbuka pada simbol tersebut, volume tidak sesuai aturan broker, atau order untuk candle yang sama sudah pernah dikirim.
+
+```bash
+python xauusd_analyzer.py --interval 60min --execute-live
+python xauusd_analyzer.py --interval 60min --execute-live --symbol XAUUSDm --lot-size 0.02
+python xauusd_analyzer.py --positions --symbol XAUUSDm
+```
+
+Terminal MT5 harus tetap berjalan; `--positions` menampilkan posisi dan P/L yang dilaporkan broker. Fitur ini tidak memantau terus-menerus atau mengubah/menutup posisi. Verifikasi akun, simbol, harga, lot, SL, dan TP sebelum menggunakan `--execute-live`; transaksi live dapat menimbulkan kerugian dan tidak dijamin menguntungkan.
+
 Jika Twelve Data tidak menyediakan data intraday XAU/USD untuk akun atau endpoint yang digunakan, script akan menampilkan respons kesalahan API.
 
 ## Catatan risiko
 
-Sinyal teknikal berbasis aturan ini dapat keliru, tidak menjamin hasil, dan bukan rekomendasi finansial. Harga, spread, ukuran kontrak, dan eksekusi berbeda antarbroker. Script hanya menganalisis data dan tidak menempatkan order.
+Sinyal teknikal berbasis aturan ini dapat keliru, tidak menjamin hasil, dan bukan rekomendasi finansial. Harga, spread, ukuran kontrak, dan eksekusi berbeda antarbroker. Tanpa `--execute-live`, script hanya menganalisis data; dengan opsi tersebut, MT5 dapat mengirim order sungguhan sesuai pengaturan di atas.

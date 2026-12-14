@@ -442,9 +442,42 @@ def display_backtest(result: dict, console: Console) -> None:
     )
 
 
+def display_positions(symbol: str, console: Console) -> None:
+    from mt5_gateway import get_positions
+
+    positions = get_positions(symbol)
+    if not positions:
+        console.print(Panel(f"Tidak ada posisi terbuka untuk {symbol}.", title="MT5"))
+        return
+    table = Table(title=f"Posisi terbuka | {symbol}")
+    table.add_column("Arah")
+    table.add_column("Lot", justify="right")
+    table.add_column("Harga masuk", justify="right")
+    table.add_column("Harga saat ini", justify="right")
+    table.add_column("SL", justify="right")
+    table.add_column("TP", justify="right")
+    table.add_column("P/L", justify="right")
+    for position in positions:
+        side = "BUY" if position.type == 0 else "SELL"
+        color = "green" if position.profit >= 0 else "red"
+        table.add_row(
+            side,
+            f"{position.volume:g}",
+            f"{position.price_open:.2f}",
+            f"{position.price_current:.2f}",
+            f"{position.sl:.2f}",
+            f"{position.tp:.2f}",
+            f"[{color}]{position.profit:+.2f}[/{color}]",
+        )
+    console.print(table)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Analyze XAU/USD with EMA, RSI, and ATR; this script does not place trades."
+        description=(
+            "Analyze XAU/USD with EMA, RSI, and ATR. Live MT5 orders require "
+            "the explicit --execute-live option."
+        )
     )
     parser.add_argument("--interval", choices=INTERVALS, default="60min")
     parser.add_argument("--outputsize", choices=("compact", "full"), default="compact")
@@ -464,11 +497,46 @@ def main() -> int:
         action="store_true",
         help="Uji koneksi API Twelve Data dan data XAU/USD.",
     )
+    parser.add_argument(
+        "--execute-live",
+        action="store_true",
+        help="Kirim order sungguhan ke akun REAL MT5 jika sinyal BUY/SELL.",
+    )
+    parser.add_argument(
+        "--positions",
+        action="store_true",
+        help="Tampilkan posisi terbuka dari akun MetaTrader 5.",
+    )
+    parser.add_argument(
+        "--symbol",
+        default="XAUUSDm",
+        help="Nama simbol XAU/USD persis seperti di Market Watch MT5.",
+    )
+    parser.add_argument(
+        "--lot-size",
+        type=float,
+        default=0.02,
+        help="Ukuran lot untuk --execute-live (default: 0.02).",
+    )
     args = parser.parse_args()
     if args.chart_bars < 2:
         parser.error("--chart-bars harus minimal 2.")
+    if args.lot_size <= 0:
+        parser.error("--lot-size harus lebih besar dari 0.")
+    if args.positions and (args.test_connection or args.execute_live or args.backtest):
+        parser.error("--positions tidak bisa digabung dengan mode koneksi, live, atau backtest.")
+    if args.execute_live and args.backtest:
+        parser.error("--execute-live tidak bisa digabung dengan --backtest.")
 
     key_file = Path(__file__).resolve().parent / "secrets" / "apikey.txt"
+    if args.positions:
+        try:
+            display_positions(args.symbol, Console())
+        except RuntimeError as error:
+            Console(stderr=True).print(f"Error: {error}", style="bold red", markup=False)
+            return 1
+        return 0
+
     api_key = os.getenv("TWELVEDATA_API_KEY")
     if not api_key and key_file.is_file():
         api_key = key_file.read_text(encoding="utf-8").strip()
@@ -507,6 +575,36 @@ def main() -> int:
     display_result(result, args.interval, Console())
     if test_result is not None:
         display_backtest(test_result, Console())
+    if args.execute_live:
+        if result["signal"] == "WAIT":
+            Console().print(
+                Panel.fit("Tidak ada order dikirim karena sinyal WAIT.", title="MT5")
+            )
+        else:
+            try:
+                from mt5_gateway import execute_signal
+
+                order = execute_signal(
+                    args.symbol,
+                    result["signal"],
+                    result["atr14"],
+                    result["timestamp"].to_pydatetime(),
+                    args.lot_size,
+                )
+            except RuntimeError as error:
+                Console(stderr=True).print(f"Order gagal: {error}", style="bold red", markup=False)
+                return 1
+            Console().print(
+                Panel.fit(
+                    f"[bold green]Order diterima broker[/bold green]\n"
+                    f"{order['signal']} {order['symbol']} | lot {order['volume']:g}\n"
+                    f"Entry: {order['price']:.2f} | SL: {order['stop_loss']:.2f} | "
+                    f"TP: {order['take_profit']:.2f}\n"
+                    f"Order: {order['order']} | Deal: {order['deal']}",
+                    title="MT5",
+                    border_style="green",
+                )
+            )
     return 0
 
 

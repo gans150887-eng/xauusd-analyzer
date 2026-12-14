@@ -1,8 +1,11 @@
 import unittest
+from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pandas as pd
 
+import mt5_gateway
 from xauusd_analyzer import (
     add_indicators,
     backtest,
@@ -12,6 +15,108 @@ from xauusd_analyzer import (
 
 
 class AnalyzerFeatureTests(unittest.TestCase):
+    def make_fake_mt5(self, history=(), trade_mode=2):
+        fake = SimpleNamespace()
+        fake.ACCOUNT_TRADE_MODE_REAL = 2
+        fake.SYMBOL_TRADE_MODE_FULL = 4
+        fake.SYMBOL_FILLING_FOK = 1
+        fake.SYMBOL_FILLING_IOC = 2
+        fake.ORDER_FILLING_FOK = 0
+        fake.ORDER_FILLING_IOC = 1
+        fake.ORDER_FILLING_RETURN = 2
+        fake.TRADE_ACTION_DEAL = 1
+        fake.ORDER_TYPE_BUY = 0
+        fake.ORDER_TYPE_SELL = 1
+        fake.ORDER_TIME_GTC = 0
+        fake.TRADE_RETCODE_DONE = 10009
+        fake.TRADE_RETCODE_DONE_PARTIAL = 10010
+        fake.TRADE_RETCODE_PLACED = 10008
+        fake.initialize = lambda: True
+        fake.shutdown = lambda: None
+        fake.last_error = lambda: (0, "ok")
+        fake.account_info = lambda: SimpleNamespace(
+            trade_mode=trade_mode,
+            trade_allowed=True,
+        )
+        fake.terminal_info = lambda: SimpleNamespace(
+            connected=True,
+            trade_allowed=True,
+        )
+        fake.symbol_info = lambda symbol: SimpleNamespace(
+            trade_mode=fake.SYMBOL_TRADE_MODE_FULL,
+            volume_min=0.01,
+            volume_max=100.0,
+            volume_step=0.01,
+            digits=2,
+            point=0.01,
+            trade_stops_level=10,
+            filling_mode=fake.SYMBOL_FILLING_FOK,
+        )
+        fake.symbol_select = lambda symbol, selected: True
+        fake.positions_get = lambda **kwargs: ()
+        fake.history_orders_get = lambda start, end: history
+        fake.symbol_info_tick = lambda symbol: SimpleNamespace(ask=2300.0, bid=2299.0)
+        fake.order_check = lambda request: SimpleNamespace(retcode=0, comment="ok")
+        fake.order_send = lambda request: SimpleNamespace(
+            retcode=fake.TRADE_RETCODE_DONE,
+            price=request["price"],
+            order=123,
+            deal=456,
+            comment="done",
+        )
+        return fake
+
+    def test_mt5_live_order_uses_fixed_volume_and_attaches_stop_and_target(self):
+        fake = self.make_fake_mt5()
+        candle_time = datetime(2026, 12, 14, 15, 0, tzinfo=timezone.utc)
+
+        with patch("mt5_gateway._load_mt5", return_value=fake):
+            result = mt5_gateway.execute_signal(
+                "XAUUSDm",
+                "BUY",
+                atr=2.0,
+                candle_time=candle_time,
+                volume=0.02,
+            )
+
+        self.assertEqual(result["volume"], 0.02)
+        self.assertEqual(result["price"], 2300.0)
+        self.assertEqual(result["stop_loss"], 2297.0)
+        self.assertEqual(result["take_profit"], 2306.0)
+
+    def test_mt5_live_order_refuses_demo_account(self):
+        fake = self.make_fake_mt5(trade_mode=0)
+
+        with patch("mt5_gateway._load_mt5", return_value=fake):
+            with self.assertRaisesRegex(RuntimeError, "akun REAL"):
+                mt5_gateway.execute_signal(
+                    "XAUUSDm",
+                    "BUY",
+                    atr=2.0,
+                    candle_time=datetime.now(timezone.utc),
+                    volume=0.02,
+                )
+
+    def test_mt5_live_order_prevents_duplicate_candle_order(self):
+        candle_time = datetime(2026, 12, 14, 15, 0, tzinfo=timezone.utc)
+        marker = f"XA{candle_time:%y%m%d%H%M}"
+        old_order = SimpleNamespace(
+            magic=mt5_gateway.MAGIC_NUMBER,
+            comment=marker,
+        )
+        fake = self.make_fake_mt5(history=(old_order,))
+        fake.order_send = lambda request: self.fail("duplicate order should not be sent")
+
+        with patch("mt5_gateway._load_mt5", return_value=fake):
+            with self.assertRaisesRegex(RuntimeError, "duplikasi dicegah"):
+                mt5_gateway.execute_signal(
+                    "XAUUSDm",
+                    "BUY",
+                    atr=2.0,
+                    candle_time=candle_time,
+                    volume=0.02,
+                )
+
     def test_api_connection_checks_xau_usd_price(self):
         response = unittest.mock.Mock()
         response.status_code = 200
