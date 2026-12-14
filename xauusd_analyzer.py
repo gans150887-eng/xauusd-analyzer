@@ -177,7 +177,7 @@ def display_result(result: dict, interval: str, console: Console) -> None:
         Panel.fit(signal, title="Sinyal", border_style=signal_style, style=f"bold {signal_style}")
     )
     console.print(
-        "[dim]Sinyal teknikal bersifat probabilistik, bukan jaminan hasil atau rekomendasi finansial.[/dim]"
+        "[dim]Sinyal teknikal dapat keliru, tidak menjamin hasil, dan bukan rekomendasi finansial.[/dim]"
     )
 
 

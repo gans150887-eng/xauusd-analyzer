@@ -33,4 +33,4 @@ Jika Twelve Data tidak menyediakan data intraday XAU/USD untuk akun atau endpoin
 
 ## Catatan risiko
 
-Ini adalah sinyal teknikal berbasis aturan, bukan jaminan akurasi maupun rekomendasi finansial. Harga, spread, ukuran kontrak, dan eksekusi berbeda antarbroker. Script hanya menganalisis data dan tidak menempatkan order.
+Sinyal teknikal berbasis aturan ini dapat keliru, tidak menjamin hasil, dan bukan rekomendasi finansial. Harga, spread, ukuran kontrak, dan eksekusi berbeda antarbroker. Script hanya menganalisis data dan tidak menempatkan order.
