@@ -27,6 +27,10 @@ TWELVE_DATA_INTERVALS = {
     "30min": "30min",
     "60min": "1h",
 }
+TWELVE_DATA_OUTPUTSIZES = {
+    "compact": 100,
+    "full": 5000,
+}
 
 
 def fetch_bars(api_key: str, interval: str, outputsize: str) -> pd.DataFrame:
@@ -35,14 +39,17 @@ def fetch_bars(api_key: str, interval: str, outputsize: str) -> pd.DataFrame:
         params={
             "symbol": "XAU/USD",
             "interval": TWELVE_DATA_INTERVALS[interval],
-            "outputsize": outputsize,
+            "outputsize": TWELVE_DATA_OUTPUTSIZES[outputsize],
             "apikey": api_key,
             "timezone": "UTC",
         },
         timeout=20,
     )
-    response.raise_for_status()
-    payload = response.json()
+    try:
+        payload = response.json()
+    except ValueError:
+        response.raise_for_status()
+        raise RuntimeError("Twelve Data returned an invalid JSON response.")
 
     if payload.get("status") == "error" or "values" not in payload:
         message = payload.get("message") or payload.get("status")
@@ -50,6 +57,7 @@ def fetch_bars(api_key: str, interval: str, outputsize: str) -> pd.DataFrame:
             "Twelve Data did not return an intraday time series. "
             f"API response: {message or payload}"
         )
+    response.raise_for_status()
 
     bars = pd.DataFrame(payload["values"])
     required = ["datetime", "open", "high", "low", "close"]

@@ -22,7 +22,7 @@ Jalankan:
 python xauusd_analyzer.py
 ```
 
-Timeframe default adalah 60 menit. Pilihan lain: `1min`, `5min`, `15min`, `30min`, atau `60min`.
+Timeframe default adalah 60 menit. Pilihan lain: `1min`, `5min`, `15min`, `30min`, atau `60min`. Opsi `--outputsize compact` meminta 100 candle, sedangkan `--outputsize full` meminta maksimal 5.000 candle dari Twelve Data.
 
 ```bash
 python xauusd_analyzer.py --interval 15min
