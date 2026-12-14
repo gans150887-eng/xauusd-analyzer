@@ -24,6 +24,15 @@ python xauusd_analyzer.py --test-connection
 
 Opsi ini memakai key dari environment variable atau file key di atas; jika belum tersedia, key diminta secara tersembunyi. Jangan bagikan atau commit API key.
 
+Uji koneksi Accurate Online secara terpisah memakai OAuth access token yang sudah Anda peroleh dari Accurate:
+
+```bash
+export ACCURATE_ACCESS_TOKEN="ACCESS_TOKEN_ANDA"
+python xauusd_analyzer.py --test-accurate
+```
+
+Di PowerShell gunakan `$env:ACCURATE_ACCESS_TOKEN = "ACCESS_TOKEN_ANDA"`. Jika variabel belum diatur, aplikasi meminta token secara tersembunyi. Pemeriksaan memanggil endpoint daftar data usaha (`db-list.do`) dan hanya menampilkan jumlah data usaha yang dapat diakses; tidak membaca atau mengubah transaksi.
+
 Jalankan:
 
 ```bash

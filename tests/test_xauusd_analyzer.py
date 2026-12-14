@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import pandas as pd
 
+import accurate_gateway
 import mt5_gateway
 from xauusd_analyzer import (
     add_indicators,
@@ -15,6 +16,38 @@ from xauusd_analyzer import (
 
 
 class AnalyzerFeatureTests(unittest.TestCase):
+    def test_accurate_connection_reports_accessible_database_count(self):
+        response = unittest.mock.Mock()
+        response.status_code = 200
+        response.json.return_value = {
+            "s": True,
+            "d": [{"id": 123, "alias": "Example"}, {"id": 456, "alias": "Other"}],
+        }
+
+        with patch("accurate_gateway.requests.get", return_value=response) as get:
+            result = accurate_gateway.test_connection("test-access-token")
+
+        self.assertEqual(result["database_count"], 2)
+        self.assertEqual(
+            get.call_args.kwargs["headers"]["Authorization"],
+            "Bearer test-access-token",
+        )
+        self.assertEqual(get.call_args.kwargs["timeout"], 20)
+
+    def test_accurate_connection_rejects_invalid_token_without_echoing_it(self):
+        response = unittest.mock.Mock()
+        response.status_code = 200
+        response.json.return_value = {"s": False, "d": ["Invalid access token"]}
+
+        with patch("accurate_gateway.requests.get", return_value=response):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "Invalid access token",
+            ) as error:
+                accurate_gateway.test_connection("secret-access-token")
+
+        self.assertNotIn("secret-access-token", str(error.exception))
+
     def make_fake_mt5(self, history=(), trade_mode=2):
         fake = SimpleNamespace()
         fake.ACCOUNT_TRADE_MODE_REAL = 2

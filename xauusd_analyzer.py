@@ -510,6 +510,11 @@ def main() -> int:
         help="Uji koneksi API Twelve Data dan data XAU/USD.",
     )
     parser.add_argument(
+        "--test-accurate",
+        action="store_true",
+        help="Uji token dan akses API Accurate Online.",
+    )
+    parser.add_argument(
         "--execute-live",
         action="store_true",
         help="Kirim order sungguhan ke akun REAL MT5 jika sinyal BUY/SELL.",
@@ -539,8 +544,50 @@ def main() -> int:
         parser.error("--positions tidak bisa digabung dengan mode koneksi, live, atau backtest.")
     if args.execute_live and args.backtest:
         parser.error("--execute-live tidak bisa digabung dengan --backtest.")
+    if args.test_accurate and (
+        args.positions or args.test_connection or args.execute_live or args.backtest
+    ):
+        parser.error("--test-accurate harus dijalankan sendiri.")
 
     key_file = Path(__file__).resolve().parent / "secrets" / "apikey.txt"
+    if args.test_accurate:
+        access_token = os.getenv("ACCURATE_ACCESS_TOKEN")
+        if not access_token:
+            try:
+                access_token = getpass.getpass("Masukkan Accurate Online access token: ").strip()
+            except EOFError:
+                Console(stderr=True).print(
+                    "Error: Accurate access token tidak diberikan.",
+                    style="bold red",
+                )
+                return 2
+        if not access_token:
+            Console(stderr=True).print(
+                "Error: Accurate access token tidak boleh kosong.",
+                style="bold red",
+            )
+            return 2
+        try:
+            from accurate_gateway import test_connection as test_accurate_connection
+
+            accurate_status = test_accurate_connection(access_token)
+        except RuntimeError as error:
+            Console(stderr=True).print(
+                f"Error: {error}",
+                style="bold red",
+                markup=False,
+            )
+            return 1
+        Console().print(
+            Panel.fit(
+                "[bold green]Koneksi Accurate Online berhasil[/bold green]\n"
+                f"Data usaha yang dapat diakses: {accurate_status['database_count']}",
+                title="Uji koneksi Accurate",
+                border_style="green",
+            )
+        )
+        return 0
+
     if args.positions:
         try:
             display_positions(args.symbol, Console())
