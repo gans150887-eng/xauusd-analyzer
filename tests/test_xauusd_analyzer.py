@@ -1,16 +1,20 @@
 import unittest
 from datetime import datetime, timedelta, timezone
+from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pandas as pd
+from rich.console import Console
 
 import accurate_gateway
 import mt5_gateway
 from xauusd_analyzer import (
     add_indicators,
     backtest,
+    display_result,
     make_console,
+    PREMIUM_THEME,
     render_close_chart,
     test_api_connection,
     validate_bars,
@@ -18,6 +22,47 @@ from xauusd_analyzer import (
 
 
 class AnalyzerFeatureTests(unittest.TestCase):
+    def test_signal_panel_renders_for_all_signal_styles(self):
+        base_result = {
+            "timestamp": pd.Timestamp.now(tz="UTC"),
+            "price": 2300.0,
+            "bar_count": 100,
+            "first_bar_timestamp": pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=5),
+            "ema20": 2298.0,
+            "ema50": 2290.0,
+            "rsi14": 55.0,
+            "atr14": 2.0,
+            "macd": 1.0,
+            "macd_signal": 0.8,
+            "bb_upper": 2310.0,
+            "bb_lower": 2280.0,
+            "entry": 2300.0,
+            "stop_loss": 2297.0,
+            "take_profit": 2306.0,
+            "bars": pd.DataFrame({"close": [2298.0, 2301.0, 2300.0]}),
+        }
+
+        for signal in ("BUY", "SELL", "WAIT"):
+            result = {
+                **base_result,
+                "signal": signal,
+                "entry": None if signal == "WAIT" else base_result["entry"],
+                "stop_loss": None if signal == "WAIT" else base_result["stop_loss"],
+                "take_profit": None if signal == "WAIT" else base_result["take_profit"],
+            }
+            output = StringIO()
+            console = Console(
+                file=output,
+                theme=PREMIUM_THEME,
+                force_terminal=True,
+                color_system="truecolor",
+                width=120,
+            )
+
+            display_result(result, "60min", console)
+
+            self.assertIn(signal, output.getvalue())
+
     def test_premium_theme_defines_gold_accent_and_signal_colors(self):
         console = make_console()
 

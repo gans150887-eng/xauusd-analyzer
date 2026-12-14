@@ -401,9 +401,9 @@ def display_result(
     source: str = "Twelve Data",
 ) -> None:
     signal_styles = {
-        "BUY": "positive",
-        "SELL": "negative",
-        "WAIT": "neutral",
+        "BUY": "bold green",
+        "SELL": "bold red",
+        "WAIT": "bold yellow",
     }
     signal = result["signal"]
     signal_style = signal_styles[signal]
@@ -451,7 +451,7 @@ def display_result(
             signal,
             title="[accent]SINYAL[/accent]",
             border_style=signal_style,
-            style=f"bold {signal_style}",
+            style=signal_style,
         )
     )
     console.print(
