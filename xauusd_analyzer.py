@@ -10,6 +10,9 @@ from pathlib import Path
 
 import pandas as pd
 import requests
+from rich.console import Console
+from rich.panel import Panel
+from rich.table import Table
 
 
 API_URL = "https://api.twelvedata.com/time_series"
@@ -141,6 +144,43 @@ def analyze(bars: pd.DataFrame) -> dict:
     }
 
 
+def display_result(result: dict, interval: str, console: Console) -> None:
+    signal_styles = {"BUY": "green", "SELL": "red", "WAIT": "yellow"}
+    signal = result["signal"]
+    signal_style = signal_styles[signal]
+
+    table = Table(show_header=True, header_style="bold cyan")
+    table.add_column("Indikator")
+    table.add_column("Nilai", justify="right")
+    table.add_row("Harga", f"{result['price']:.2f}")
+    table.add_row("EMA 20", f"{result['ema20']:.2f}")
+    table.add_row("EMA 50", f"{result['ema50']:.2f}")
+    table.add_row("RSI 14", f"{result['rsi14']:.1f}")
+    table.add_row("ATR 14", f"{result['atr14']:.2f}")
+    if signal != "WAIT":
+        table.add_row("Entry", f"{result['entry']:.2f}")
+        table.add_row("Stop loss", f"{result['stop_loss']:.2f}")
+        table.add_row("Take profit", f"{result['take_profit']:.2f}")
+        table.add_row("Risk/reward", "1:2")
+    else:
+        table.add_row("Setup", "Belum ada; tunggu konfirmasi")
+
+    candle_time = result["timestamp"].strftime("%Y-%m-%d %H:%M UTC")
+    console.print(
+        Panel(
+            table,
+            title=f"XAU/USD | {interval} | candle {candle_time}",
+            border_style="blue",
+        )
+    )
+    console.print(
+        Panel.fit(signal, title="Sinyal", border_style=signal_style, style=f"bold {signal_style}")
+    )
+    console.print(
+        "[dim]Sinyal teknikal bersifat probabilistik, bukan jaminan hasil atau rekomendasi finansial.[/dim]"
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Analyze XAU/USD with EMA, RSI, and ATR; this script does not place trades."
@@ -166,24 +206,10 @@ def main() -> int:
     try:
         result = analyze(fetch_bars(api_key, args.interval, args.outputsize))
     except (requests.RequestException, RuntimeError, ValueError) as error:
-        print(f"Error: {error}", file=sys.stderr)
+        Console(stderr=True).print(f"Error: {error}", style="bold red", markup=False)
         return 1
 
-    print(f"XAU/USD | {args.interval} | candle: {result['timestamp']:%Y-%m-%d %H:%M UTC}")
-    print(f"Signal: {result['signal']}")
-    print(
-        f"Price: {result['price']:.2f} | EMA20: {result['ema20']:.2f} | "
-        f"EMA50: {result['ema50']:.2f} | RSI14: {result['rsi14']:.1f} | "
-        f"ATR14: {result['atr14']:.2f}"
-    )
-    if result["signal"] != "WAIT":
-        print(
-            f"Entry: {result['entry']:.2f} | SL: {result['stop_loss']:.2f} | "
-            f"TP: {result['take_profit']:.2f} | Risk/reward: 1:2"
-        )
-    else:
-        print("Entry/SL/TP: tidak ada setup yang memenuhi aturan; tunggu konfirmasi.")
-    print("Sinyal teknikal bersifat probabilistik, bukan jaminan hasil atau rekomendasi finansial.")
+    display_result(result, args.interval, Console())
     return 0
 
 

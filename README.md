@@ -1,6 +1,6 @@
 # XAU/USD Analyzer
 
-Analisis teknikal XAU/USD berbasis candle intraday Twelve Data. Script menghitung EMA20/EMA50, RSI14, dan ATR14, lalu mencetak sinyal BUY/SELL atau WAIT. Entry menggunakan harga penutupan candle terakhir yang sudah lengkap; SL memakai 1,5x ATR dan TP memakai 3x ATR (rasio risiko:imbalan 1:2).
+Analisis teknikal XAU/USD berbasis candle intraday Twelve Data. Script menghitung EMA20/EMA50, RSI14, dan ATR14, lalu menampilkan ringkasan terminal berformat Rich dengan sinyal BUY/SELL atau WAIT. Entry menggunakan harga penutupan candle terakhir yang sudah lengkap; SL memakai 1,5x ATR dan TP memakai 3x ATR (rasio risiko:imbalan 1:2).
 
 ## Persiapan
 
