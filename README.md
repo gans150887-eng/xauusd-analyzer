@@ -1,6 +1,6 @@
 # XAU/USD Analyzer
 
-Analisis teknikal XAU/USD berbasis candle intraday Twelve Data. Script menghitung EMA20/EMA50, RSI14, dan ATR14, lalu menampilkan ringkasan terminal berformat Rich dengan sinyal BUY/SELL atau WAIT. Entry menggunakan harga penutupan candle terakhir yang sudah lengkap; SL memakai 1,5x ATR dan TP memakai 3x ATR (rasio risiko:imbalan 1:2).
+Analisis teknikal XAU/USD berbasis candle intraday Twelve Data. Terminal Rich menampilkan sinyal BUY/SELL atau WAIT, grafik harga teks, EMA20/EMA50, RSI14, ATR14, MACD, dan Bollinger Bands. Sinyal tetap mengikuti aturan EMA/RSI; MACD dan Bollinger Bands hanya informasi tambahan. Entry sinyal memakai penutupan candle terakhir yang sudah lengkap; SL memakai 1,5x ATR dan TP memakai 3x ATR (rasio risiko:imbalan 1:2).
 
 ## Persiapan
 
@@ -27,6 +27,13 @@ Timeframe default adalah 60 menit. Pilihan lain: `1min`, `5min`, `15min`, `30min
 ```bash
 python xauusd_analyzer.py --interval 15min
 python xauusd_analyzer.py --interval 60min --outputsize full
+python xauusd_analyzer.py --interval 60min --outputsize full --chart-bars 80
+```
+
+Laporan backtest diaktifkan dengan `--backtest`. Simulasi menggunakan aturan sinyal dan SL/TP strategi, masuk pada harga open candle berikutnya, dan menganggap SL tercapai lebih dulu jika SL dan TP tersentuh dalam candle yang sama. Laporan merangkum transaksi tertutup, win rate, return gabungan, drawdown, serta profit factor; posisi yang masih terbuka ditampilkan terpisah. Spread, komisi, swap, dan slippage tidak dihitung, sehingga hasil historis bukan prediksi performa ke depan.
+
+```bash
+python xauusd_analyzer.py --interval 60min --outputsize full --backtest
 ```
 
 Jika Twelve Data tidak menyediakan data intraday XAU/USD untuk akun atau endpoint yang digunakan, script akan menampilkan respons kesalahan API.
