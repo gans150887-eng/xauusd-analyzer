@@ -5,6 +5,7 @@ import argparse
 import os
 import sys
 from datetime import timedelta
+from pathlib import Path
 
 import pandas as pd
 import requests
@@ -142,9 +143,15 @@ def main() -> int:
     parser.add_argument("--outputsize", choices=("compact", "full"), default="compact")
     args = parser.parse_args()
 
+    key_file = Path(__file__).resolve().parent / "secrets" / "apikey.txt"
     api_key = os.getenv("ALPHAVANTAGE_API_KEY")
+    if not api_key and key_file.is_file():
+        api_key = key_file.read_text(encoding="utf-8").strip()
     if not api_key:
-        print("Error: set ALPHAVANTAGE_API_KEY in your environment.", file=sys.stderr)
+        print(
+            "Error: set ALPHAVANTAGE_API_KEY or add your key to secrets/apikey.txt.",
+            file=sys.stderr,
+        )
         return 2
 
     try:
