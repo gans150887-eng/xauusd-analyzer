@@ -3,10 +3,42 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from xauusd_analyzer import add_indicators, backtest, render_close_chart
+from xauusd_analyzer import (
+    add_indicators,
+    backtest,
+    render_close_chart,
+    test_api_connection,
+)
 
 
 class AnalyzerFeatureTests(unittest.TestCase):
+    def test_api_connection_checks_xau_usd_price(self):
+        response = unittest.mock.Mock()
+        response.status_code = 200
+        response.json.return_value = {
+            "meta": {"symbol": "XAU/USD"},
+            "values": [{"datetime": "2026-12-14 15:00:00", "close": "2300.25"}],
+        }
+
+        with patch("xauusd_analyzer.requests.get", return_value=response) as get:
+            result = test_api_connection("test-api-key")
+
+        self.assertEqual(result["symbol"], "XAU/USD")
+        self.assertEqual(result["price"], "2300.25")
+        self.assertEqual(get.call_args.kwargs["params"]["apikey"], "test-api-key")
+        self.assertEqual(get.call_args.kwargs["params"]["outputsize"], 1)
+
+    def test_api_error_does_not_expose_key_in_message(self):
+        response = unittest.mock.Mock()
+        response.status_code = 400
+        response.json.return_value = {"status": "error", "message": "Invalid API key"}
+
+        with patch("xauusd_analyzer.requests.get", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "Invalid API key") as error:
+                test_api_connection("secret-test-key")
+
+        self.assertNotIn("secret-test-key", str(error.exception))
+
     def test_indicators_include_macd_and_bollinger_bands(self):
         closes = pd.Series(range(100, 160), dtype=float)
         bars = pd.DataFrame(

@@ -16,6 +16,14 @@ export TWELVEDATA_API_KEY="API_KEY_ANDA"
 
 Alternatifnya, masukkan key ke `secrets/apikey.txt`.
 
+Uji koneksi API dan pastikan endpoint mengembalikan harga XAU/USD:
+
+```bash
+python xauusd_analyzer.py --test-connection
+```
+
+Opsi ini memakai key dari environment variable atau file key di atas; jika belum tersedia, key diminta secara tersembunyi. Jangan bagikan atau commit API key.
+
 Jalankan:
 
 ```bash

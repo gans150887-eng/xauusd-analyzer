@@ -36,31 +36,70 @@ TWELVE_DATA_OUTPUTSIZES = {
 }
 
 
-def fetch_bars(api_key: str, interval: str, outputsize: str) -> pd.DataFrame:
-    response = requests.get(
-        API_URL,
-        params={
-            "symbol": "XAU/USD",
-            "interval": TWELVE_DATA_INTERVALS[interval],
-            "outputsize": TWELVE_DATA_OUTPUTSIZES[outputsize],
-            "apikey": api_key,
-            "timezone": "UTC",
-        },
-        timeout=20,
-    )
+def request_time_series(
+    api_key: str,
+    interval: str,
+    outputsize: int,
+) -> dict:
+    try:
+        response = requests.get(
+            API_URL,
+            params={
+                "symbol": "XAU/USD",
+                "interval": interval,
+                "outputsize": outputsize,
+                "apikey": api_key,
+                "timezone": "UTC",
+            },
+            timeout=20,
+        )
+    except requests.RequestException as error:
+        raise RuntimeError(
+            f"Tidak dapat terhubung ke Twelve Data ({type(error).__name__})."
+        ) from error
+
     try:
         payload = response.json()
     except ValueError:
-        response.raise_for_status()
+        if response.status_code >= 400:
+            raise RuntimeError(f"Twelve Data mengembalikan HTTP {response.status_code}.")
         raise RuntimeError("Twelve Data returned an invalid JSON response.")
 
-    if payload.get("status") == "error" or "values" not in payload:
-        message = payload.get("message") or payload.get("status")
-        raise RuntimeError(
-            "Twelve Data did not return an intraday time series. "
-            f"API response: {message or payload}"
-        )
-    response.raise_for_status()
+    if not isinstance(payload, dict):
+        raise RuntimeError("Twelve Data returned an unexpected response format.")
+    if payload.get("status") == "error":
+        message = payload.get("message") or "unknown API error"
+        raise RuntimeError(f"Twelve Data API error: {message}")
+    try:
+        response.raise_for_status()
+    except requests.RequestException as error:
+        raise RuntimeError(f"Twelve Data mengembalikan HTTP {response.status_code}.") from error
+    return payload
+
+
+def test_api_connection(api_key: str) -> dict:
+    payload = request_time_series(api_key, "1h", 1)
+    values = payload.get("values")
+    if not isinstance(values, list) or not values:
+        raise RuntimeError("Twelve Data merespons, tetapi tidak mengirim candle XAU/USD.")
+    candle = values[0]
+    if not isinstance(candle, dict) or not candle.get("datetime") or not candle.get("close"):
+        raise RuntimeError("Respons Twelve Data tidak berisi waktu dan harga penutupan candle.")
+    return {
+        "symbol": payload.get("meta", {}).get("symbol", "XAU/USD"),
+        "timestamp": candle["datetime"],
+        "price": candle["close"],
+    }
+
+
+def fetch_bars(api_key: str, interval: str, outputsize: str) -> pd.DataFrame:
+    payload = request_time_series(
+        api_key,
+        TWELVE_DATA_INTERVALS[interval],
+        TWELVE_DATA_OUTPUTSIZES[outputsize],
+    )
+    if "values" not in payload:
+        raise RuntimeError("Twelve Data did not return an intraday time series.")
 
     bars = pd.DataFrame(payload["values"])
     required = ["datetime", "open", "high", "low", "close"]
@@ -420,6 +459,11 @@ def main() -> int:
         action="store_true",
         help="Tampilkan laporan backtest pada data yang diambil.",
     )
+    parser.add_argument(
+        "--test-connection",
+        action="store_true",
+        help="Uji koneksi API Twelve Data dan data XAU/USD.",
+    )
     args = parser.parse_args()
     if args.chart_bars < 2:
         parser.error("--chart-bars harus minimal 2.")
@@ -439,6 +483,19 @@ def main() -> int:
             return 2
 
     try:
+        if args.test_connection:
+            connection = test_api_connection(api_key)
+            Console().print(
+                Panel.fit(
+                    f"[bold green]Koneksi Twelve Data berhasil[/bold green]\n"
+                    f"Instrumen: {connection['symbol']}\n"
+                    f"Data terakhir: {connection['timestamp']} UTC\n"
+                    f"Harga penutupan: {connection['price']}",
+                    title="Uji koneksi API",
+                    border_style="green",
+                )
+            )
+            return 0
         bars = fetch_bars(api_key, args.interval, args.outputsize)
         result = analyze(bars)
         result["bars"] = bars.tail(args.chart_bars)
