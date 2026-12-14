@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Technical XAU/USD signal analyzer using Alpha Vantage FX intraday data."""
+"""Technical XAU/USD signal analyzer using Twelve Data intraday data."""
 
 import argparse
 import getpass
@@ -12,7 +12,7 @@ import pandas as pd
 import requests
 
 
-API_URL = "https://www.alphavantage.co/query"
+API_URL = "https://api.twelvedata.com/time_series"
 INTERVALS = {
     "1min": timedelta(minutes=1),
     "5min": timedelta(minutes=5),
@@ -20,51 +20,48 @@ INTERVALS = {
     "30min": timedelta(minutes=30),
     "60min": timedelta(minutes=60),
 }
+TWELVE_DATA_INTERVALS = {
+    "1min": "1min",
+    "5min": "5min",
+    "15min": "15min",
+    "30min": "30min",
+    "60min": "1h",
+}
 
 
 def fetch_bars(api_key: str, interval: str, outputsize: str) -> pd.DataFrame:
     response = requests.get(
         API_URL,
         params={
-            "function": "FX_INTRADAY",
-            "from_symbol": "XAU",
-            "to_symbol": "USD",
-            "interval": interval,
+            "symbol": "XAU/USD",
+            "interval": TWELVE_DATA_INTERVALS[interval],
             "outputsize": outputsize,
             "apikey": api_key,
+            "timezone": "UTC",
         },
         timeout=20,
     )
     response.raise_for_status()
     payload = response.json()
 
-    series_key = f"Time Series FX ({interval})"
-    if series_key not in payload:
-        message = payload.get("Error Message") or payload.get("Note") or payload.get("Information")
+    if payload.get("status") == "error" or "values" not in payload:
+        message = payload.get("message") or payload.get("status")
         raise RuntimeError(
-            f"Alpha Vantage did not return {series_key}. "
+            "Twelve Data did not return an intraday time series. "
             f"API response: {message or payload}"
         )
 
-    metadata = payload.get("Meta Data", {})
-    timezone = metadata.get("7. Time Zone")
-    if not timezone:
-        raise RuntimeError("Alpha Vantage response is missing its time zone metadata.")
-
-    bars = pd.DataFrame.from_dict(payload[series_key], orient="index")
-    bars = bars.rename(
-        columns={
-            "1. open": "open",
-            "2. high": "high",
-            "3. low": "low",
-            "4. close": "close",
-        }
-    )
-    required = ["open", "high", "low", "close"]
+    bars = pd.DataFrame(payload["values"])
+    required = ["datetime", "open", "high", "low", "close"]
     if not set(required).issubset(bars.columns):
-        raise RuntimeError("Alpha Vantage response is missing OHLC price fields.")
-    bars = bars[required].apply(pd.to_numeric, errors="coerce").dropna()
-    bars.index = pd.to_datetime(bars.index).tz_localize(timezone).tz_convert("UTC")
+        raise RuntimeError("Twelve Data response is missing datetime or OHLC price fields.")
+    bars = bars[required].copy()
+    bars[["open", "high", "low", "close"]] = bars[
+        ["open", "high", "low", "close"]
+    ].apply(pd.to_numeric, errors="coerce")
+    bars["datetime"] = pd.to_datetime(bars["datetime"], utc=True, errors="coerce")
+    bars = bars.dropna(subset=required)
+    bars = bars.set_index("datetime")
     bars = bars.sort_index()
 
     # Intraday API timestamps mark the start of a candle; ignore an unfinished candle.
@@ -145,12 +142,12 @@ def main() -> int:
     args = parser.parse_args()
 
     key_file = Path(__file__).resolve().parent / "secrets" / "apikey.txt"
-    api_key = os.getenv("ALPHAVANTAGE_API_KEY")
+    api_key = os.getenv("TWELVEDATA_API_KEY")
     if not api_key and key_file.is_file():
         api_key = key_file.read_text(encoding="utf-8").strip()
     if not api_key:
         try:
-            api_key = getpass.getpass("Masukkan Alpha Vantage API key: ").strip()
+            api_key = getpass.getpass("Masukkan Twelve Data API key: ").strip()
         except EOFError:
             print("Error: API key tidak diberikan.", file=sys.stderr)
             return 2
