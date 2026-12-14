@@ -123,6 +123,7 @@ def fetch_bars(api_key: str, interval: str, outputsize: str) -> pd.DataFrame:
         raise RuntimeError(
             f"Only {len(bars)} completed candles are available; at least 60 are needed."
         )
+    bars.attrs["requested_outputsize"] = outputsize
     return bars
 
 
@@ -211,6 +212,8 @@ def analyze(bars: pd.DataFrame) -> dict:
         "macd_signal": float(current["macd_signal"]),
         "bb_upper": float(current["bb_upper"]),
         "bb_lower": float(current["bb_lower"]),
+        "bar_count": len(bars),
+        "first_bar_timestamp": bars.index[0],
         "entry": price if signal != "WAIT" else None,
         "stop_loss": stop_loss,
         "take_profit": take_profit,
@@ -356,6 +359,10 @@ def display_result(result: dict, interval: str, console: Console) -> None:
     table.add_column("Indikator")
     table.add_column("Nilai", justify="right")
     table.add_row("Harga", f"{result['price']:.2f}")
+    table.add_row(
+        "Candle tersedia",
+        f"{result['bar_count']} (sejak {result['first_bar_timestamp']:%Y-%m-%d %H:%M UTC})",
+    )
     table.add_row("EMA 20", f"{result['ema20']:.2f}")
     table.add_row("EMA 50", f"{result['ema50']:.2f}")
     table.add_row("RSI 14", f"{result['rsi14']:.1f}")
@@ -480,7 +487,12 @@ def main() -> int:
         )
     )
     parser.add_argument("--interval", choices=INTERVALS, default="60min")
-    parser.add_argument("--outputsize", choices=("compact", "full"), default="compact")
+    parser.add_argument(
+        "--outputsize",
+        choices=("compact", "full"),
+        default="full",
+        help="Permintaan data: full (maksimal 5.000 candle, default) atau compact (100).",
+    )
     parser.add_argument(
         "--chart-bars",
         type=int,

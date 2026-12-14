@@ -144,6 +144,51 @@ class AnalyzerFeatureTests(unittest.TestCase):
 
         self.assertNotIn("secret-test-key", str(error.exception))
 
+    def test_analysis_reports_actual_available_bar_count(self):
+        closes = pd.Series(range(100, 160), dtype=float)
+        bars = pd.DataFrame(
+            {
+                "open": closes.to_list(),
+                "high": (closes + 1).to_list(),
+                "low": (closes - 1).to_list(),
+                "close": closes.to_list(),
+            },
+            index=pd.date_range("2026-01-01", periods=len(closes), freq="h", tz="UTC"),
+        )
+
+        from xauusd_analyzer import analyze
+
+        result = analyze(bars)
+
+        self.assertEqual(result["bar_count"], len(bars))
+        self.assertEqual(result["first_bar_timestamp"], bars.index[0])
+
+    def test_full_request_uses_provider_max_and_keeps_returned_data(self):
+        values = []
+        for offset in range(65):
+            timestamp = pd.Timestamp("2026-01-01", tz="UTC") + pd.Timedelta(hours=offset)
+            values.append(
+                {
+                    "datetime": timestamp.strftime("%Y-%m-%d %H:%M:%S"),
+                    "open": "2300",
+                    "high": "2302",
+                    "low": "2298",
+                    "close": "2301",
+                }
+            )
+
+        with patch(
+            "xauusd_analyzer.request_time_series",
+            return_value={"values": values},
+        ) as request:
+            from xauusd_analyzer import fetch_bars
+
+            bars = fetch_bars("test-api-key", "60min", "full")
+
+        request.assert_called_once_with("test-api-key", "1h", 5000)
+        self.assertEqual(len(bars), 65)
+        self.assertEqual(bars.attrs["requested_outputsize"], "full")
+
     def test_indicators_include_macd_and_bollinger_bands(self):
         closes = pd.Series(range(100, 160), dtype=float)
         bars = pd.DataFrame(

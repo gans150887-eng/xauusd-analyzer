@@ -30,7 +30,7 @@ Jalankan:
 python xauusd_analyzer.py
 ```
 
-Timeframe default adalah 60 menit. Pilihan lain: `1min`, `5min`, `15min`, `30min`, atau `60min`. Opsi `--outputsize compact` meminta 100 candle, sedangkan `--outputsize full` meminta maksimal 5.000 candle dari Twelve Data.
+Timeframe default adalah 60 menit. Pilihan lain: `1min`, `5min`, `15min`, `30min`, atau `60min`. Secara default aplikasi meminta maksimal 5.000 candle (`--outputsize full`) dan memakai semua candle valid yang dikembalikan Twelve Data. API dapat membatasi jumlah aktual menurut instrumen, paket, atau kuota; jumlah dan waktu candle yang diterima tampil di ringkasan. Tidak ada retry otomatis jika batas API tercapai, agar kuota tidak terpakai berulang. Gunakan `--outputsize compact` untuk meminta 100 candle dan mengurangi pemakaian API.
 
 ```bash
 python xauusd_analyzer.py --interval 15min
