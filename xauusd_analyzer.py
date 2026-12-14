@@ -3,6 +3,7 @@
 
 import argparse
 import getpass
+import math
 import os
 import sys
 from datetime import timedelta
@@ -92,6 +93,48 @@ def test_api_connection(api_key: str) -> dict:
     }
 
 
+def validate_bars(bars: pd.DataFrame, interval: str, min_count: int = 60) -> pd.DataFrame:
+    required = ["open", "high", "low", "close"]
+    if interval not in INTERVALS:
+        raise RuntimeError(f"Unsupported candle interval: {interval}")
+    if bars.empty or not set(required).issubset(bars.columns):
+        raise RuntimeError("Price data is empty or missing OHLC fields.")
+
+    result = bars[required].copy()
+    result.index = pd.to_datetime(result.index, utc=True, errors="coerce")
+    if result.index.isna().any():
+        raise RuntimeError("Price data contains invalid candle timestamps.")
+    if result.index.has_duplicates:
+        raise RuntimeError("Price data contains duplicate candle timestamps.")
+
+    result[required] = result[required].apply(pd.to_numeric, errors="coerce")
+    if result[required].isna().any().any():
+        raise RuntimeError("Price data contains missing or non-numeric OHLC values.")
+    if not result[required].apply(lambda column: column.map(math.isfinite)).all().all():
+        raise RuntimeError("Price data contains non-finite OHLC values.")
+    if (result[required] <= 0).any().any():
+        raise RuntimeError("Price data contains non-positive OHLC values.")
+    invalid_ohlc = (
+        (result["high"] < result[["open", "close"]].max(axis=1))
+        | (result["low"] > result[["open", "close"]].min(axis=1))
+        | (result["high"] < result["low"])
+    )
+    if invalid_ohlc.any():
+        raise RuntimeError("Price data contains inconsistent OHLC ranges.")
+
+    result = result.sort_index()
+    if result.index[-1] > pd.Timestamp.now(tz="UTC"):
+        raise RuntimeError("Price data contains a future candle timestamp.")
+    if result.index[-1] + INTERVALS[interval] > pd.Timestamp.now(tz="UTC"):
+        result = result.iloc[:-1]
+    if len(result) < min_count:
+        raise RuntimeError(
+            f"Only {len(result)} valid completed candles are available; "
+            f"at least {min_count} are needed."
+        )
+    return result
+
+
 def fetch_bars(api_key: str, interval: str, outputsize: str) -> pd.DataFrame:
     payload = request_time_series(
         api_key,
@@ -105,24 +148,8 @@ def fetch_bars(api_key: str, interval: str, outputsize: str) -> pd.DataFrame:
     required = ["datetime", "open", "high", "low", "close"]
     if not set(required).issubset(bars.columns):
         raise RuntimeError("Twelve Data response is missing datetime or OHLC price fields.")
-    bars = bars[required].copy()
-    bars[["open", "high", "low", "close"]] = bars[
-        ["open", "high", "low", "close"]
-    ].apply(pd.to_numeric, errors="coerce")
-    bars["datetime"] = pd.to_datetime(bars["datetime"], utc=True, errors="coerce")
-    bars = bars.dropna(subset=required)
-    bars = bars.set_index("datetime")
-    bars = bars.sort_index()
-
-    # Intraday API timestamps mark the start of a candle; ignore an unfinished candle.
-    if not bars.empty:
-        latest_candle_close = bars.index[-1] + INTERVALS[interval]
-        if latest_candle_close > pd.Timestamp.now(tz="UTC"):
-            bars = bars.iloc[:-1]
-    if len(bars) < 60:
-        raise RuntimeError(
-            f"Only {len(bars)} completed candles are available; at least 60 are needed."
-        )
+    bars = bars[required].set_index("datetime")
+    bars = validate_bars(bars, interval)
     bars.attrs["requested_outputsize"] = outputsize
     return bars
 
@@ -350,7 +377,12 @@ def render_close_chart(bars: pd.DataFrame, points: int = 48, height: int = 10) -
     return "\n".join(chart)
 
 
-def display_result(result: dict, interval: str, console: Console) -> None:
+def display_result(
+    result: dict,
+    interval: str,
+    console: Console,
+    source: str = "Twelve Data",
+) -> None:
     signal_styles = {"BUY": "green", "SELL": "red", "WAIT": "yellow"}
     signal = result["signal"]
     signal_style = signal_styles[signal]
@@ -382,7 +414,7 @@ def display_result(result: dict, interval: str, console: Console) -> None:
     console.print(
         Panel(
             table,
-            title=f"XAU/USD | {interval} | candle {candle_time}",
+            title=f"XAU/USD | {interval} | {source} | candle {candle_time}",
             border_style="blue",
         )
     )
@@ -482,8 +514,8 @@ def display_positions(symbol: str, console: Console) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Analyze XAU/USD with EMA, RSI, and ATR. Live MT5 orders require "
-            "the explicit --execute-live option."
+            "Analyze XAU/USD with EMA, RSI, and ATR. MT5 orders require an "
+            "explicit --execute-demo or --execute-live option."
         )
     )
     parser.add_argument("--interval", choices=INTERVALS, default="60min")
@@ -525,6 +557,11 @@ def main() -> int:
         help="Kirim order sungguhan ke akun REAL MT5 jika sinyal BUY/SELL.",
     )
     parser.add_argument(
+        "--execute-demo",
+        action="store_true",
+        help="Kirim order simulasi broker hanya ke akun DEMO MT5.",
+    )
+    parser.add_argument(
         "--positions",
         action="store_true",
         help="Tampilkan posisi terbuka dari akun MetaTrader 5.",
@@ -538,21 +575,45 @@ def main() -> int:
         "--lot-size",
         type=float,
         default=0.02,
-        help="Ukuran lot untuk --execute-live (default: 0.02).",
+        help="Batas maksimum lot untuk eksekusi MT5 (default: 0.02).",
+    )
+    parser.add_argument(
+        "--risk-percent",
+        type=float,
+        default=0.5,
+        help="Risiko maksimum ekuitas per order MT5 (maksimum 0.5%%).",
+    )
+    parser.add_argument(
+        "--max-daily-loss-percent",
+        type=float,
+        default=2.0,
+        help="Batas rugi harian terhadap ekuitas untuk eksekusi MT5 (maksimum 2%%).",
     )
     args = parser.parse_args()
     if args.chart_bars < 2:
         parser.error("--chart-bars harus minimal 2.")
-    if args.lot_size <= 0:
+    if not math.isfinite(args.lot_size) or args.lot_size <= 0:
         parser.error("--lot-size harus lebih besar dari 0.")
-    if args.positions and (args.test_connection or args.execute_live or args.backtest):
+    if not math.isfinite(args.risk_percent) or not 0 < args.risk_percent <= 0.5:
+        parser.error("--risk-percent harus di atas 0 dan maksimum 0.5.")
+    if (
+        not math.isfinite(args.max_daily_loss_percent)
+        or not 0 < args.max_daily_loss_percent <= 2
+    ):
+        parser.error("--max-daily-loss-percent harus di atas 0 dan maksimum 2.")
+    execute_orders = args.execute_live or args.execute_demo
+    if args.execute_live and args.execute_demo:
+        parser.error("Pilih salah satu: --execute-demo atau --execute-live.")
+    if args.positions and (args.test_connection or execute_orders or args.backtest):
         parser.error("--positions tidak bisa digabung dengan mode koneksi, live, atau backtest.")
-    if args.execute_live and args.backtest:
-        parser.error("--execute-live tidak bisa digabung dengan --backtest.")
+    if execute_orders and args.backtest:
+        parser.error("Mode eksekusi MT5 tidak bisa digabung dengan --backtest.")
+    if execute_orders and args.test_connection:
+        parser.error("Mode eksekusi MT5 tidak bisa digabung dengan --test-connection.")
     if args.test_accurate and args.accurate_databases:
         parser.error("--test-accurate dan --accurate-databases tidak bisa digunakan bersama.")
     if (args.test_accurate or args.accurate_databases) and (
-        args.positions or args.test_connection or args.execute_live or args.backtest
+        args.positions or args.test_connection or execute_orders or args.backtest
     ):
         parser.error("Mode Accurate harus dijalankan sendiri.")
 
@@ -615,18 +676,20 @@ def main() -> int:
             return 1
         return 0
 
-    api_key = os.getenv("TWELVEDATA_API_KEY")
-    if not api_key and key_file.is_file():
-        api_key = key_file.read_text(encoding="utf-8").strip()
-    if not api_key:
-        try:
-            api_key = getpass.getpass("Masukkan Twelve Data API key: ").strip()
-        except EOFError:
-            print("Error: API key tidak diberikan.", file=sys.stderr)
-            return 2
+    api_key = None
+    if not execute_orders:
+        api_key = os.getenv("TWELVEDATA_API_KEY")
+        if not api_key and key_file.is_file():
+            api_key = key_file.read_text(encoding="utf-8").strip()
         if not api_key:
-            print("Error: API key tidak boleh kosong.", file=sys.stderr)
-            return 2
+            try:
+                api_key = getpass.getpass("Masukkan Twelve Data API key: ").strip()
+            except EOFError:
+                print("Error: API key tidak diberikan.", file=sys.stderr)
+                return 2
+            if not api_key:
+                print("Error: API key tidak boleh kosong.", file=sys.stderr)
+                return 2
 
     try:
         if args.test_connection:
@@ -642,7 +705,19 @@ def main() -> int:
                 )
             )
             return 0
-        bars = fetch_bars(api_key, args.interval, args.outputsize)
+        if execute_orders:
+            from mt5_gateway import fetch_bars as fetch_mt5_bars
+
+            bars = validate_bars(
+                fetch_mt5_bars(
+                    args.symbol,
+                    args.interval,
+                    TWELVE_DATA_OUTPUTSIZES[args.outputsize],
+                ),
+                args.interval,
+            )
+        else:
+            bars = fetch_bars(api_key, args.interval, args.outputsize)
         result = analyze(bars)
         result["bars"] = bars.tail(args.chart_bars)
         test_result = backtest(bars) if args.backtest else None
@@ -650,10 +725,11 @@ def main() -> int:
         Console(stderr=True).print(f"Error: {error}", style="bold red", markup=False)
         return 1
 
-    display_result(result, args.interval, Console())
+    display_result(result, args.interval, Console(),
+                   source="Broker MT5" if execute_orders else "Twelve Data")
     if test_result is not None:
         display_backtest(test_result, Console())
-    if args.execute_live:
+    if execute_orders:
         if result["signal"] == "WAIT":
             Console().print(
                 Panel.fit("Tidak ada order dikirim karena sinyal WAIT.", title="MT5")
@@ -668,16 +744,23 @@ def main() -> int:
                     result["atr14"],
                     result["timestamp"].to_pydatetime(),
                     args.lot_size,
+                    interval=INTERVALS[args.interval],
+                    reference_price=result["price"],
+                    risk_percent=args.risk_percent,
+                    max_daily_loss_percent=args.max_daily_loss_percent,
+                    require_real_account=not args.execute_demo,
                 )
             except RuntimeError as error:
                 Console(stderr=True).print(f"Order gagal: {error}", style="bold red", markup=False)
                 return 1
             Console().print(
                 Panel.fit(
-                    f"[bold green]Order diterima broker[/bold green]\n"
+                    f"[bold green]Order diterima broker "
+                    f"({'DEMO' if args.execute_demo else 'REAL'})[/bold green]\n"
                     f"{order['signal']} {order['symbol']} | lot {order['volume']:g}\n"
                     f"Entry: {order['price']:.2f} | SL: {order['stop_loss']:.2f} | "
-                    f"TP: {order['take_profit']:.2f}\n"
+                    f"TP: {order['take_profit']:.2f} | Risiko est.: "
+                    f"{order['risk_amount']:.2f} mata uang akun\n"
                     f"Order: {order['order']} | Deal: {order['deal']}",
                     title="MT5",
                     border_style="green",

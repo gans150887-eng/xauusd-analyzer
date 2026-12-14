@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -12,6 +12,7 @@ from xauusd_analyzer import (
     backtest,
     render_close_chart,
     test_api_connection,
+    validate_bars,
 )
 
 
@@ -74,6 +75,7 @@ class AnalyzerFeatureTests(unittest.TestCase):
     def make_fake_mt5(self, history=(), trade_mode=2):
         fake = SimpleNamespace()
         fake.ACCOUNT_TRADE_MODE_REAL = 2
+        fake.ACCOUNT_TRADE_MODE_DEMO = 0
         fake.SYMBOL_TRADE_MODE_FULL = 4
         fake.SYMBOL_FILLING_FOK = 1
         fake.SYMBOL_FILLING_IOC = 2
@@ -93,6 +95,7 @@ class AnalyzerFeatureTests(unittest.TestCase):
         fake.account_info = lambda: SimpleNamespace(
             trade_mode=trade_mode,
             trade_allowed=True,
+            equity=10000.0,
         )
         fake.terminal_info = lambda: SimpleNamespace(
             connected=True,
@@ -105,13 +108,24 @@ class AnalyzerFeatureTests(unittest.TestCase):
             volume_step=0.01,
             digits=2,
             point=0.01,
+            trade_tick_size=0.01,
             trade_stops_level=10,
             filling_mode=fake.SYMBOL_FILLING_FOK,
         )
         fake.symbol_select = lambda symbol, selected: True
         fake.positions_get = lambda **kwargs: ()
         fake.history_orders_get = lambda start, end: history
-        fake.symbol_info_tick = lambda symbol: SimpleNamespace(ask=2300.0, bid=2299.0)
+        fake.symbol_info_tick = lambda symbol: SimpleNamespace(
+            ask=2300.0,
+            bid=2299.9,
+            time=datetime.now(timezone.utc).timestamp(),
+        )
+        fake.order_calc_profit = lambda order_type, symbol, volume, entry, stop: (
+            (stop - entry) * volume * 100
+            if order_type == fake.ORDER_TYPE_BUY
+            else (entry - stop) * volume * 100
+        )
+        fake.history_deals_get = lambda start, end: ()
         fake.order_check = lambda request: SimpleNamespace(retcode=0, comment="ok")
         fake.order_send = lambda request: SimpleNamespace(
             retcode=fake.TRADE_RETCODE_DONE,
@@ -122,9 +136,9 @@ class AnalyzerFeatureTests(unittest.TestCase):
         )
         return fake
 
-    def test_mt5_live_order_uses_fixed_volume_and_attaches_stop_and_target(self):
+    def test_mt5_live_order_caps_volume_and_attaches_stop_and_target(self):
         fake = self.make_fake_mt5()
-        candle_time = datetime(2026, 12, 14, 15, 0, tzinfo=timezone.utc)
+        candle_time = datetime.now(timezone.utc) - timedelta(hours=1, minutes=5)
 
         with patch("mt5_gateway._load_mt5", return_value=fake):
             result = mt5_gateway.execute_signal(
@@ -133,6 +147,7 @@ class AnalyzerFeatureTests(unittest.TestCase):
                 atr=2.0,
                 candle_time=candle_time,
                 volume=0.02,
+                reference_price=2300.0,
             )
 
         self.assertEqual(result["volume"], 0.02)
@@ -154,7 +169,7 @@ class AnalyzerFeatureTests(unittest.TestCase):
                 )
 
     def test_mt5_live_order_prevents_duplicate_candle_order(self):
-        candle_time = datetime(2026, 12, 14, 15, 0, tzinfo=timezone.utc)
+        candle_time = datetime.now(timezone.utc) - timedelta(hours=1, minutes=5)
         marker = f"XA{candle_time:%y%m%d%H%M}"
         old_order = SimpleNamespace(
             magic=mt5_gateway.MAGIC_NUMBER,
@@ -171,7 +186,117 @@ class AnalyzerFeatureTests(unittest.TestCase):
                     atr=2.0,
                     candle_time=candle_time,
                     volume=0.02,
+                    reference_price=2300.0,
                 )
+
+    def test_mt5_demo_order_is_allowed_only_when_demo_mode_is_explicit(self):
+        fake = self.make_fake_mt5(trade_mode=0)
+
+        with patch("mt5_gateway._load_mt5", return_value=fake):
+            result = mt5_gateway.execute_signal(
+                "XAUUSDm",
+                "BUY",
+                atr=2.0,
+                candle_time=datetime.now(timezone.utc) - timedelta(hours=1, minutes=5),
+                volume=0.02,
+                reference_price=2300.0,
+                require_real_account=False,
+            )
+
+        self.assertEqual(result["volume"], 0.02)
+
+    def test_mt5_live_order_rejects_stale_signal(self):
+        fake = self.make_fake_mt5()
+
+        with patch("mt5_gateway._load_mt5", return_value=fake):
+            with self.assertRaisesRegex(RuntimeError, "kedaluwarsa"):
+                mt5_gateway.execute_signal(
+                    "XAUUSDm",
+                    "BUY",
+                    atr=2.0,
+                    candle_time=datetime.now(timezone.utc) - timedelta(hours=2),
+                    volume=0.02,
+                    reference_price=2300.0,
+                )
+
+    def test_mt5_live_order_rejects_excessive_spread(self):
+        fake = self.make_fake_mt5()
+        fake.symbol_info_tick = lambda symbol: SimpleNamespace(
+            ask=2300.0,
+            bid=2299.0,
+            time=datetime.now(timezone.utc).timestamp(),
+        )
+
+        with patch("mt5_gateway._load_mt5", return_value=fake):
+            with self.assertRaisesRegex(RuntimeError, "Spread MT5"):
+                mt5_gateway.execute_signal(
+                    "XAUUSDm",
+                    "BUY",
+                    atr=2.0,
+                    candle_time=datetime.now(timezone.utc) - timedelta(hours=1, minutes=5),
+                    volume=0.02,
+                    reference_price=2300.0,
+                )
+
+    def test_mt5_live_order_reduces_lot_to_risk_budget(self):
+        fake = self.make_fake_mt5()
+        fake.account_info = lambda: SimpleNamespace(
+            trade_mode=fake.ACCOUNT_TRADE_MODE_REAL,
+            trade_allowed=True,
+            equity=1000.0,
+        )
+        candle_time = datetime.now(timezone.utc) - timedelta(hours=1, minutes=5)
+
+        with patch("mt5_gateway._load_mt5", return_value=fake):
+            result = mt5_gateway.execute_signal(
+                "XAUUSDm",
+                "BUY",
+                atr=2.0,
+                candle_time=candle_time,
+                volume=0.02,
+                reference_price=2300.0,
+            )
+
+        self.assertEqual(result["volume"], 0.01)
+        self.assertLessEqual(result["risk_amount"], 5.0)
+
+    def test_mt5_live_order_stops_when_daily_loss_limit_would_be_exceeded(self):
+        fake = self.make_fake_mt5()
+        fake.history_deals_get = lambda start, end: (
+            SimpleNamespace(profit=-200.0, commission=0.0, swap=0.0, fee=0.0),
+        )
+        fake.order_send = lambda request: self.fail("daily loss guard should prevent order")
+        candle_time = datetime.now(timezone.utc) - timedelta(hours=1, minutes=5)
+
+        with patch("mt5_gateway._load_mt5", return_value=fake):
+            with self.assertRaisesRegex(RuntimeError, "rugi harian"):
+                mt5_gateway.execute_signal(
+                    "XAUUSDm",
+                    "BUY",
+                    atr=2.0,
+                    candle_time=candle_time,
+                    volume=0.02,
+                    reference_price=2300.0,
+                )
+
+    def test_mt5_candle_fetch_uses_requested_broker_symbol_and_timeframe(self):
+        fake = self.make_fake_mt5()
+        fake.TIMEFRAME_M5 = 5
+        fake.copy_rates_from_pos = lambda symbol, timeframe, start, count: [
+            {
+                "time": int(datetime.now(timezone.utc).timestamp()) - 600,
+                "open": 2300.0,
+                "high": 2302.0,
+                "low": 2298.0,
+                "close": 2301.0,
+            }
+        ]
+
+        with patch("mt5_gateway._load_mt5", return_value=fake):
+            bars = mt5_gateway.fetch_bars("XAUUSDm", "5min", 5000)
+
+        self.assertEqual(len(bars), 1)
+        self.assertEqual(list(bars.columns), ["open", "high", "low", "close"])
 
     def test_api_connection_checks_xau_usd_price(self):
         response = unittest.mock.Mock()
@@ -218,6 +343,36 @@ class AnalyzerFeatureTests(unittest.TestCase):
 
         self.assertEqual(result["bar_count"], len(bars))
         self.assertEqual(result["first_bar_timestamp"], bars.index[0])
+
+    def test_candle_validation_rejects_duplicate_timestamps(self):
+        timestamp = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=2)
+        bars = pd.DataFrame(
+            {
+                "open": [100.0, 100.0],
+                "high": [101.0, 101.0],
+                "low": [99.0, 99.0],
+                "close": [100.0, 100.0],
+            },
+            index=[timestamp, timestamp],
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "duplicate"):
+            validate_bars(bars, "60min", min_count=1)
+
+    def test_candle_validation_rejects_inconsistent_ohlc(self):
+        timestamp = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=2)
+        bars = pd.DataFrame(
+            {
+                "open": [100.0],
+                "high": [99.0],
+                "low": [98.0],
+                "close": [100.0],
+            },
+            index=[timestamp],
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "inconsistent OHLC"):
+            validate_bars(bars, "60min", min_count=1)
 
     def test_full_request_uses_provider_max_and_keeps_returned_data(self):
         values = []

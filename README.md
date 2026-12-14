@@ -69,18 +69,21 @@ Eksekusi order MT5 opsional dan memerlukan Windows, Python yang kompatibel denga
 python -m pip install MetaTrader5
 ```
 
-`--execute-live` mengirim order sungguhan hanya ketika perintah dijalankan dan sinyal terakhir adalah BUY/SELL. Defaultnya aplikasi tidak pernah mengirim order. Eksekusi hanya berjalan pada akun REAL, memakai simbol `XAUUSDm`, lot tetap `0.02`, harga bid/ask broker, dan memasang SL 1,5x ATR serta TP 3x ATR. Lot dan simbol bisa diganti dengan `--lot-size` dan `--symbol`. Order ditolak jika ada posisi terbuka pada simbol tersebut, volume tidak sesuai aturan broker, atau order untuk candle yang sama sudah pernah dikirim.
+Mode analisis normal tidak mengirim order. `--execute-demo` mengizinkan pengujian order hanya pada akun MT5 DEMO; `--execute-live` mengirim order sungguhan hanya pada akun REAL. Kedua mode mengambil candle dari terminal MT5 untuk simbol broker yang sama dengan order (tidak memakai Twelve Data untuk sinyal eksekusi). Keduanya hanya berjalan saat perintah dipanggil dan sinyal terakhir BUY/SELL. Ukuran lot dihitung dari risiko maksimum 0,5% ekuitas, dengan batas maksimum `0.02` lot secara default; SL 1,5x ATR dan TP 3x ATR. Ubah batas lot dengan `--lot-size`; risiko per order dapat diturunkan dengan `--risk-percent` (maksimum 0,5%) dan rugi harian dengan `--max-daily-loss-percent` (maksimum 2%). Order ditolak jika sinyal/candle/harga MT5 kedaluwarsa, spread atau selisih harga terlalu besar, risiko melewati batas, ada posisi terbuka pada simbol, atau candle yang sama pernah dikirim.
+
+Batas rugi harian memperhitungkan deal hari ini dan P/L berjalan dari posisi akun; P/L berjalan posisi yang dibuka sebelum hari ini ikut dihitung secara konservatif. Penghitungan risiko lot bergantung pada estimasi profit/loss MT5 untuk spesifikasi kontrak broker.
 
 ```bash
 python xauusd_analyzer.py --interval 60min --execute-live
-python xauusd_analyzer.py --interval 60min --execute-live --symbol XAUUSDm --lot-size 0.02
+python xauusd_analyzer.py --interval 60min --execute-demo
+python xauusd_analyzer.py --interval 60min --execute-live --symbol XAUUSDm --lot-size 0.02 --risk-percent 0.5 --max-daily-loss-percent 2
 python xauusd_analyzer.py --positions --symbol XAUUSDm
 ```
 
-Terminal MT5 harus tetap berjalan; `--positions` menampilkan posisi dan P/L yang dilaporkan broker. Fitur ini tidak memantau terus-menerus atau mengubah/menutup posisi. Verifikasi akun, simbol, harga, lot, SL, dan TP sebelum menggunakan `--execute-live`; transaksi live dapat menimbulkan kerugian dan tidak dijamin menguntungkan.
+Terminal MT5 harus tetap berjalan; `--positions` menampilkan posisi dan P/L yang dilaporkan broker. Fitur ini tidak memantau terus-menerus atau mengubah/menutup posisi. Uji terlebih dahulu dengan `--execute-demo`. Verifikasi akun, simbol, harga, lot, SL, dan TP sebelum `--execute-live`; transaksi live dapat menimbulkan kerugian dan tidak dijamin menguntungkan.
 
 Jika Twelve Data tidak menyediakan data intraday XAU/USD untuk akun atau endpoint yang digunakan, script akan menampilkan respons kesalahan API.
 
 ## Catatan risiko
 
-Sinyal teknikal berbasis aturan ini dapat keliru, tidak menjamin hasil, dan bukan rekomendasi finansial. Harga, spread, ukuran kontrak, dan eksekusi berbeda antarbroker. Tanpa `--execute-live`, script hanya menganalisis data; dengan opsi tersebut, MT5 dapat mengirim order sungguhan sesuai pengaturan di atas.
+Sinyal teknikal berbasis aturan ini dapat keliru, tidak menjamin hasil, dan bukan rekomendasi finansial. Harga, spread, ukuran kontrak, dan eksekusi berbeda antarbroker. Tanpa `--execute-demo` atau `--execute-live`, script hanya menganalisis data; transaksi live hanya dapat dikirim lewat `--execute-live`.
