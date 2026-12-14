@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Technical XAU/USD signal analyzer using Alpha Vantage FX intraday data."""
+
+import argparse
+import os
+import sys
+from datetime import timedelta
+
+import pandas as pd
+import requests
+
+
+API_URL = "https://www.alphavantage.co/query"
+INTERVALS = {
+    "1min": timedelta(minutes=1),
+    "5min": timedelta(minutes=5),
+    "15min": timedelta(minutes=15),
+    "30min": timedelta(minutes=30),
+    "60min": timedelta(minutes=60),
+}
+
+
+def fetch_bars(api_key: str, interval: str, outputsize: str) -> pd.DataFrame:
+    response = requests.get(
+        API_URL,
+        params={
+            "function": "FX_INTRADAY",
+            "from_symbol": "XAU",
+            "to_symbol": "USD",
+            "interval": interval,
+            "outputsize": outputsize,
+            "apikey": api_key,
+        },
+        timeout=20,
+    )
+    response.raise_for_status()
+    payload = response.json()
+
+    series_key = f"Time Series FX ({interval})"
+    if series_key not in payload:
+        message = payload.get("Error Message") or payload.get("Note") or payload.get("Information")
+        raise RuntimeError(
+            f"Alpha Vantage did not return {series_key}. "
+            f"API response: {message or payload}"
+        )
+
+    metadata = payload.get("Meta Data", {})
+    timezone = metadata.get("7. Time Zone")
+    if not timezone:
+        raise RuntimeError("Alpha Vantage response is missing its time zone metadata.")
+
+    bars = pd.DataFrame.from_dict(payload[series_key], orient="index")
+    bars = bars.rename(
+        columns={
+            "1. open": "open",
+            "2. high": "high",
+            "3. low": "low",
+            "4. close": "close",
+        }
+    )
+    required = ["open", "high", "low", "close"]
+    if not set(required).issubset(bars.columns):
+        raise RuntimeError("Alpha Vantage response is missing OHLC price fields.")
+    bars = bars[required].apply(pd.to_numeric, errors="coerce").dropna()
+    bars.index = pd.to_datetime(bars.index).tz_localize(timezone).tz_convert("UTC")
+    bars = bars.sort_index()
+
+    # Intraday API timestamps mark the start of a candle; ignore an unfinished candle.
+    if not bars.empty:
+        latest_candle_close = bars.index[-1] + INTERVALS[interval]
+        if latest_candle_close > pd.Timestamp.now(tz="UTC"):
+            bars = bars.iloc[:-1]
+    if len(bars) < 60:
+        raise RuntimeError(
+            f"Only {len(bars)} completed candles are available; at least 60 are needed."
+        )
+    return bars
+
+
+def analyze(bars: pd.DataFrame) -> dict:
+    close = bars["close"]
+    high = bars["high"]
+    low = bars["low"]
+
+    ema_fast = close.ewm(span=20, adjust=False).mean()
+    ema_slow = close.ewm(span=50, adjust=False).mean()
+    delta = close.diff()
+    avg_gain = delta.clip(lower=0).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
+    avg_loss = (-delta.clip(upper=0)).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
+    rs = avg_gain / avg_loss.replace(0, float("nan"))
+    rsi = 100 - (100 / (1 + rs))
+    rsi = rsi.fillna(100).where(avg_loss != 0, 100)
+
+    previous_close = close.shift(1)
+    true_range = pd.concat(
+        [(high - low), (high - previous_close).abs(), (low - previous_close).abs()],
+        axis=1,
+    ).max(axis=1)
+    atr = true_range.ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
+
+    price = float(close.iloc[-1])
+    fast = float(ema_fast.iloc[-1])
+    slow = float(ema_slow.iloc[-1])
+    current_rsi = float(rsi.iloc[-1])
+    current_atr = float(atr.iloc[-1])
+    if not all(pd.notna(value) for value in (price, fast, slow, current_rsi, current_atr)):
+        raise RuntimeError("Unable to calculate indicators from the returned price data.")
+    if current_atr <= 0:
+        raise RuntimeError("ATR is zero; entry levels cannot be calculated.")
+
+    if fast > slow and price > fast and 50 <= current_rsi < 70:
+        signal = "BUY"
+        stop_loss = price - (1.5 * current_atr)
+        take_profit = price + (3.0 * current_atr)
+    elif fast < slow and price < fast and 30 < current_rsi <= 50:
+        signal = "SELL"
+        stop_loss = price + (1.5 * current_atr)
+        take_profit = price - (3.0 * current_atr)
+    else:
+        signal = "WAIT"
+        stop_loss = take_profit = None
+
+    return {
+        "signal": signal,
+        "timestamp": bars.index[-1],
+        "price": price,
+        "ema20": fast,
+        "ema50": slow,
+        "rsi14": current_rsi,
+        "atr14": current_atr,
+        "entry": price if signal != "WAIT" else None,
+        "stop_loss": stop_loss,
+        "take_profit": take_profit,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Analyze XAU/USD with EMA, RSI, and ATR; this script does not place trades."
+    )
+    parser.add_argument("--interval", choices=INTERVALS, default="60min")
+    parser.add_argument("--outputsize", choices=("compact", "full"), default="compact")
+    args = parser.parse_args()
+
+    api_key = os.getenv("ALPHAVANTAGE_API_KEY")
+    if not api_key:
+        print("Error: set ALPHAVANTAGE_API_KEY in your environment.", file=sys.stderr)
+        return 2
+
+    try:
+        result = analyze(fetch_bars(api_key, args.interval, args.outputsize))
+    except (requests.RequestException, RuntimeError, ValueError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+
+    print(f"XAU/USD | {args.interval} | candle: {result['timestamp']:%Y-%m-%d %H:%M UTC}")
+    print(f"Signal: {result['signal']}")
+    print(
+        f"Price: {result['price']:.2f} | EMA20: {result['ema20']:.2f} | "
+        f"EMA50: {result['ema50']:.2f} | RSI14: {result['rsi14']:.1f} | "
+        f"ATR14: {result['atr14']:.2f}"
+    )
+    if result["signal"] != "WAIT":
+        print(
+            f"Entry: {result['entry']:.2f} | SL: {result['stop_loss']:.2f} | "
+            f"TP: {result['take_profit']:.2f} | Risk/reward: 1:2"
+        )
+    else:
+        print("Entry/SL/TP: tidak ada setup yang memenuhi aturan; tunggu konfirmasi.")
+    print("Sinyal teknikal bersifat probabilistik, bukan jaminan hasil atau rekomendasi finansial.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
