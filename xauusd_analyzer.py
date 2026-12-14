@@ -2,6 +2,7 @@
 """Technical XAU/USD signal analyzer using Alpha Vantage FX intraday data."""
 
 import argparse
+import getpass
 import os
 import sys
 from datetime import timedelta
@@ -148,11 +149,14 @@ def main() -> int:
     if not api_key and key_file.is_file():
         api_key = key_file.read_text(encoding="utf-8").strip()
     if not api_key:
-        print(
-            "Error: set ALPHAVANTAGE_API_KEY or add your key to secrets/apikey.txt.",
-            file=sys.stderr,
-        )
-        return 2
+        try:
+            api_key = getpass.getpass("Masukkan Alpha Vantage API key: ").strip()
+        except EOFError:
+            print("Error: API key tidak diberikan.", file=sys.stderr)
+            return 2
+        if not api_key:
+            print("Error: API key tidak boleh kosong.", file=sys.stderr)
+            return 2
 
     try:
         result = analyze(fetch_bars(api_key, args.interval, args.outputsize))

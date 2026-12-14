@@ -8,7 +8,7 @@ Analisis teknikal XAU/USD berbasis candle intraday Alpha Vantage. Script menghit
 python -m pip install -r requirements.txt
 ```
 
-Buat API key Alpha Vantage di situs resminya. Script membaca environment variable `ALPHAVANTAGE_API_KEY` atau file lokal `secrets/apikey.txt` (satu baris berisi key). File key tersebut diabaikan Git dan tidak boleh di-commit:
+Buat API key Alpha Vantage di situs resminya. Saat dijalankan, script meminta API key secara tersembunyi jika tidak menemukannya dari environment variable `ALPHAVANTAGE_API_KEY` atau file lokal `secrets/apikey.txt` (satu baris berisi key). File key tersebut diabaikan Git dan tidak boleh di-commit:
 
 ```bash
 export ALPHAVANTAGE_API_KEY="API_KEY_ANDA"
