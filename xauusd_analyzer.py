@@ -515,6 +515,11 @@ def main() -> int:
         help="Uji token dan akses API Accurate Online.",
     )
     parser.add_argument(
+        "--accurate-databases",
+        action="store_true",
+        help="Ambil dan tampilkan daftar data usaha dari Accurate Online.",
+    )
+    parser.add_argument(
         "--execute-live",
         action="store_true",
         help="Kirim order sungguhan ke akun REAL MT5 jika sinyal BUY/SELL.",
@@ -544,13 +549,15 @@ def main() -> int:
         parser.error("--positions tidak bisa digabung dengan mode koneksi, live, atau backtest.")
     if args.execute_live and args.backtest:
         parser.error("--execute-live tidak bisa digabung dengan --backtest.")
-    if args.test_accurate and (
+    if args.test_accurate and args.accurate_databases:
+        parser.error("--test-accurate dan --accurate-databases tidak bisa digunakan bersama.")
+    if (args.test_accurate or args.accurate_databases) and (
         args.positions or args.test_connection or args.execute_live or args.backtest
     ):
-        parser.error("--test-accurate harus dijalankan sendiri.")
+        parser.error("Mode Accurate harus dijalankan sendiri.")
 
     key_file = Path(__file__).resolve().parent / "secrets" / "apikey.txt"
-    if args.test_accurate:
+    if args.test_accurate or args.accurate_databases:
         access_token = os.getenv("ACCURATE_ACCESS_TOKEN")
         if not access_token:
             try:
@@ -568,9 +575,12 @@ def main() -> int:
             )
             return 2
         try:
-            from accurate_gateway import test_connection as test_accurate_connection
+            from accurate_gateway import get_databases, test_connection
 
-            accurate_status = test_accurate_connection(access_token)
+            if args.accurate_databases:
+                databases = get_databases(access_token)
+            else:
+                accurate_status = test_connection(access_token)
         except RuntimeError as error:
             Console(stderr=True).print(
                 f"Error: {error}",
@@ -578,14 +588,23 @@ def main() -> int:
                 markup=False,
             )
             return 1
-        Console().print(
-            Panel.fit(
-                "[bold green]Koneksi Accurate Online berhasil[/bold green]\n"
-                f"Data usaha yang dapat diakses: {accurate_status['database_count']}",
-                title="Uji koneksi Accurate",
-                border_style="green",
+        if args.accurate_databases:
+            table = Table(title="Data usaha Accurate Online")
+            table.add_column("ID")
+            table.add_column("Nama / alias")
+            for database in databases:
+                table.add_row(str(database["id"]), str(database["alias"]))
+            Console().print(table)
+            Console().print(f"Jumlah data usaha: {len(databases)}")
+        else:
+            Console().print(
+                Panel.fit(
+                    "[bold green]Koneksi Accurate Online berhasil[/bold green]\n"
+                    f"Data usaha yang dapat diakses: {accurate_status['database_count']}",
+                    title="Uji koneksi Accurate",
+                    border_style="green",
+                )
             )
-        )
         return 0
 
     if args.positions:

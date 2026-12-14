@@ -6,7 +6,7 @@ import requests
 API_URL = "https://account.accurate.id/api/db-list.do"
 
 
-def test_connection(access_token: str) -> dict:
+def get_databases(access_token: str) -> list:
     if not access_token.strip():
         raise RuntimeError("Accurate access token tidak boleh kosong.")
     try:
@@ -42,4 +42,12 @@ def test_connection(access_token: str) -> dict:
     databases = payload.get("d")
     if not isinstance(databases, list):
         raise RuntimeError("Respons Accurate Online tidak berisi daftar data usaha yang valid.")
+    for database in databases:
+        if not isinstance(database, dict) or "id" not in database or "alias" not in database:
+            raise RuntimeError("Respons Accurate Online berisi data usaha dengan format tidak valid.")
+    return databases
+
+
+def test_connection(access_token: str) -> dict:
+    databases = get_databases(access_token)
     return {"database_count": len(databases)}

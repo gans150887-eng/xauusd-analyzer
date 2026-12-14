@@ -33,6 +33,14 @@ python xauusd_analyzer.py --test-accurate
 
 Di PowerShell gunakan `$env:ACCURATE_ACCESS_TOKEN = "ACCESS_TOKEN_ANDA"`. Jika variabel belum diatur, aplikasi meminta token secara tersembunyi. Pemeriksaan memanggil endpoint daftar data usaha (`db-list.do`) dan hanya menampilkan jumlah data usaha yang dapat diakses; tidak membaca atau mengubah transaksi.
 
+Untuk mengambil dan menampilkan ID serta nama/alias data usaha yang diizinkan token:
+
+```bash
+python xauusd_analyzer.py --accurate-databases
+```
+
+Perintah ini menggunakan GET `https://account.accurate.id/api/db-list.do` dan tidak membaca atau mengubah transaksi.
+
 Jalankan:
 
 ```bash

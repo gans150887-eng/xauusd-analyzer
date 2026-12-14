@@ -34,6 +34,29 @@ class AnalyzerFeatureTests(unittest.TestCase):
         )
         self.assertEqual(get.call_args.kwargs["timeout"], 20)
 
+    def test_accurate_get_database_list_returns_ids_and_aliases(self):
+        response = unittest.mock.Mock()
+        response.status_code = 200
+        response.json.return_value = {
+            "s": True,
+            "d": [{"id": 123, "alias": "Example"}, {"id": 456, "alias": "Other"}],
+        }
+
+        with patch("accurate_gateway.requests.get", return_value=response):
+            databases = accurate_gateway.get_databases("test-access-token")
+
+        self.assertEqual(databases[0], {"id": 123, "alias": "Example"})
+        self.assertEqual(len(databases), 2)
+
+    def test_accurate_get_database_list_rejects_malformed_entries(self):
+        response = unittest.mock.Mock()
+        response.status_code = 200
+        response.json.return_value = {"s": True, "d": [{"id": 123}]}
+
+        with patch("accurate_gateway.requests.get", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "format tidak valid"):
+                accurate_gateway.get_databases("test-access-token")
+
     def test_accurate_connection_rejects_invalid_token_without_echoing_it(self):
         response = unittest.mock.Mock()
         response.status_code = 200
