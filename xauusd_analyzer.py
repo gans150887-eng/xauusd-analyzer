@@ -60,17 +60,18 @@ def request_time_series(
     outputsize: int,
 ) -> dict:
     try:
-        response = requests.get(
-            API_URL,
-            params={
-                "symbol": "XAU/USD",
-                "interval": interval,
-                "outputsize": outputsize,
-                "apikey": api_key,
-                "timezone": "UTC",
-            },
-            timeout=20,
-        )
+        with requests.Session() as s:
+            response = s.get(
+                API_URL,
+                params={
+                    "symbol": "XAU/USD",
+                    "interval": interval,
+                    "outputsize": outputsize,
+                    "apikey": api_key,
+                    "timezone": "UTC",
+                },
+                timeout=20,
+            )
     except requests.RequestException as error:
         raise RuntimeError(
             f"Tidak dapat terhubung ke Twelve Data ({type(error).__name__})."

@@ -360,21 +360,28 @@ class AnalyzerFeatureTests(unittest.TestCase):
             "meta": {"symbol": "XAU/USD"},
             "values": [{"datetime": "2026-12-14 15:00:00", "close": "2300.25"}],
         }
+        session = unittest.mock.MagicMock()
+        session.__enter__.return_value = session
+        session.get.return_value = response
 
-        with patch("xauusd_analyzer.requests.get", return_value=response) as get:
+        with patch("xauusd_analyzer.requests.Session", return_value=session):
             result = test_api_connection("test-api-key")
 
         self.assertEqual(result["symbol"], "XAU/USD")
         self.assertEqual(result["price"], "2300.25")
-        self.assertEqual(get.call_args.kwargs["params"]["apikey"], "test-api-key")
-        self.assertEqual(get.call_args.kwargs["params"]["outputsize"], 1)
+        self.assertTrue(session.get.call_args.args[0].startswith("https://"))
+        self.assertEqual(session.get.call_args.kwargs["params"]["apikey"], "test-api-key")
+        self.assertEqual(session.get.call_args.kwargs["params"]["outputsize"], 1)
 
     def test_api_error_does_not_expose_key_in_message(self):
         response = unittest.mock.Mock()
         response.status_code = 400
         response.json.return_value = {"status": "error", "message": "Invalid API key"}
+        session = unittest.mock.MagicMock()
+        session.__enter__.return_value = session
+        session.get.return_value = response
 
-        with patch("xauusd_analyzer.requests.get", return_value=response):
+        with patch("xauusd_analyzer.requests.Session", return_value=session):
             with self.assertRaisesRegex(RuntimeError, "Invalid API key") as error:
                 test_api_connection("secret-test-key")
 
