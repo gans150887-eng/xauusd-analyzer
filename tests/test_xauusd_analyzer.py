@@ -13,6 +13,7 @@ from xauusd_analyzer import (
     add_indicators,
     backtest,
     display_result,
+    detect_order_blocks,
     make_console,
     PREMIUM_THEME,
     render_close_chart,
@@ -42,6 +43,7 @@ class AnalyzerFeatureTests(unittest.TestCase):
             "stop_loss": 2297.0,
             "take_profit": 2306.0,
             "signal_reason": None,
+            "order_blocks": {"bullish": [], "bearish": []},
             "bars": pd.DataFrame({"close": [2298.0, 2301.0, 2300.0]}),
         }
 
@@ -71,6 +73,7 @@ class AnalyzerFeatureTests(unittest.TestCase):
 
             self.assertIn(signal, output.getvalue())
             self.assertNotIn("Risk/reward", output.getvalue())
+            self.assertIn("VOB bullish", output.getvalue())
 
     def test_premium_theme_defines_gold_accent_and_signal_colors(self):
         console = make_console()
@@ -96,6 +99,48 @@ class AnalyzerFeatureTests(unittest.TestCase):
 
         row["adx14"] = 20.0
         self.assertEqual(signal_for(row), "BUY")
+
+    def test_order_block_detection_finds_bullish_and_bearish_structure_breaks(self):
+        index = pd.date_range("2026-01-01", periods=9, freq="h", tz="UTC")
+        bullish_bars = pd.DataFrame(
+            {
+                "high": [100, 102, 110, 104, 103, 112, 111, 113, 114],
+                "low": [98, 97, 96, 98, 97, 99, 100, 101, 102],
+                "close": [99, 101, 105, 103, 102, 111, 110, 112, 113],
+            },
+            index=index,
+        )
+        bearish_bars = pd.DataFrame(
+            {
+                "high": [102, 103, 104, 101, 102, 100, 98, 97, 96],
+                "low": [98, 97, 90, 96, 97, 95, 89, 90, 91],
+                "close": [101, 99, 95, 99, 100, 96, 89, 90, 91],
+            },
+            index=index,
+        )
+
+        bullish = detect_order_blocks(bullish_bars, pivot_length=2)
+        bearish = detect_order_blocks(bearish_bars, pivot_length=2)
+
+        self.assertEqual(len(bullish["bullish"]), 1)
+        self.assertEqual(bullish["bullish"][0]["bottom"], 96.0)
+        self.assertEqual(len(bearish["bearish"]), 1)
+        self.assertEqual(bearish["bearish"][0]["top"], 104.0)
+
+    def test_order_block_is_removed_when_price_closes_through_zone(self):
+        index = pd.date_range("2026-01-01", periods=7, freq="h", tz="UTC")
+        bars = pd.DataFrame(
+            {
+                "high": [100, 102, 110, 104, 103, 112, 98],
+                "low": [98, 97, 96, 98, 97, 99, 94],
+                "close": [99, 101, 105, 103, 102, 111, 95],
+            },
+            index=index,
+        )
+
+        zones = detect_order_blocks(bars, pivot_length=2)
+
+        self.assertEqual(zones["bullish"], [])
 
     def test_accurate_connection_reports_accessible_database_count(self):
         response = unittest.mock.Mock()

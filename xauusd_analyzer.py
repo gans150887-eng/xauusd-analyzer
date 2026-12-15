@@ -248,6 +248,84 @@ def signal_for(row: pd.Series) -> str:
     return "WAIT"
 
 
+def detect_order_blocks(
+    bars: pd.DataFrame,
+    pivot_length: int = 5,
+    max_zones: int = 5,
+) -> dict[str, list[dict]]:
+    if pivot_length < 1 or max_zones < 1:
+        raise ValueError("pivot_length and max_zones must be positive.")
+    required = {"high", "low", "close"}
+    if not required.issubset(bars.columns):
+        raise ValueError("Order block detection requires high, low, and close prices.")
+
+    bullish: list[dict] = []
+    bearish: list[dict] = []
+    high_pivot = low_pivot = None
+    high_pivot_index = low_pivot_index = None
+    high_pivot_live = low_pivot_live = False
+
+    for current_index in range(len(bars)):
+        confirm_index = current_index - pivot_length
+        if confirm_index >= pivot_length:
+            left = confirm_index - pivot_length
+            right = current_index + 1
+            candidate_high = bars["high"].iloc[confirm_index]
+            candidate_low = bars["low"].iloc[confirm_index]
+            window_highs = bars["high"].iloc[left:right]
+            window_lows = bars["low"].iloc[left:right]
+            if candidate_high == window_highs.max() and (window_highs == candidate_high).sum() == 1:
+                high_pivot = float(candidate_high)
+                high_pivot_index = confirm_index
+                high_pivot_live = True
+            if candidate_low == window_lows.min() and (window_lows == candidate_low).sum() == 1:
+                low_pivot = float(candidate_low)
+                low_pivot_index = confirm_index
+                low_pivot_live = True
+
+        candle = bars.iloc[current_index]
+        close = float(candle["close"])
+
+        bullish = [
+            zone for zone in bullish if close >= zone["bottom"]
+        ]
+        bearish = [
+            zone for zone in bearish if close <= zone["top"]
+        ]
+
+        if high_pivot_live and close > high_pivot:
+            extreme_index = bars["low"].iloc[high_pivot_index : current_index + 1].idxmin()
+            extreme_position = bars.index.get_loc(extreme_index)
+            origin = bars.iloc[extreme_position]
+            bullish.append(
+                {
+                    "top": float(origin["high"]),
+                    "bottom": float(origin["low"]),
+                    "origin_time": extreme_index,
+                    "created_time": bars.index[current_index],
+                }
+            )
+            bullish = bullish[-max_zones:]
+            high_pivot_live = False
+
+        if low_pivot_live and close < low_pivot:
+            extreme_index = bars["high"].iloc[low_pivot_index : current_index + 1].idxmax()
+            extreme_position = bars.index.get_loc(extreme_index)
+            origin = bars.iloc[extreme_position]
+            bearish.append(
+                {
+                    "top": float(origin["high"]),
+                    "bottom": float(origin["low"]),
+                    "origin_time": extreme_index,
+                    "created_time": bars.index[current_index],
+                }
+            )
+            bearish = bearish[-max_zones:]
+            low_pivot_live = False
+
+    return {"bullish": bullish, "bearish": bearish}
+
+
 def analyze(bars: pd.DataFrame) -> dict:
     data = add_indicators(bars)
     current = data.iloc[-1]
@@ -281,6 +359,7 @@ def analyze(bars: pd.DataFrame) -> dict:
         if signal == "WAIT"
         else None
     )
+    order_blocks = detect_order_blocks(bars)
 
     return {
         "signal": signal,
@@ -301,6 +380,7 @@ def analyze(bars: pd.DataFrame) -> dict:
         "stop_loss": stop_loss,
         "take_profit": take_profit,
         "signal_reason": signal_reason,
+        "order_blocks": order_blocks,
     }
 
 
@@ -464,6 +544,14 @@ def display_result(
     table.add_row("MACD / signal", f"{result['macd']:.3f} / {result['macd_signal']:.3f}")
     table.add_row("Bollinger atas", f"{result['bb_upper']:.2f}")
     table.add_row("Bollinger bawah", f"{result['bb_lower']:.2f}")
+    table.add_row(
+        "VOB bullish",
+        _format_order_block(result["order_blocks"]["bullish"]),
+    )
+    table.add_row(
+        "VOB bearish",
+        _format_order_block(result["order_blocks"]["bearish"]),
+    )
     if signal != "WAIT":
         table.add_row("Entry", f"{result['entry']:.2f}")
         table.add_row("Stop loss", f"{result['stop_loss']:.2f}")
@@ -496,6 +584,16 @@ def display_result(
     )
     console.print(
         "[muted]Sinyal teknikal dapat keliru, tidak menjamin hasil, dan bukan rekomendasi finansial.[/muted]"
+    )
+
+
+def _format_order_block(zones: list[dict]) -> str:
+    if not zones:
+        return "Tidak ada zona aktif"
+    zone = zones[-1]
+    return (
+        f"{zone['bottom']:.2f}–{zone['top']:.2f} "
+        f"(asal {zone['origin_time']:%Y-%m-%d %H:%M UTC})"
     )
 
 
