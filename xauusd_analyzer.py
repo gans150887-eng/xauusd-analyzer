@@ -428,7 +428,6 @@ def display_result(
         table.add_row("Entry", f"{result['entry']:.2f}")
         table.add_row("Stop loss", f"{result['stop_loss']:.2f}")
         table.add_row("Take profit", f"{result['take_profit']:.2f}")
-        table.add_row("Risk/reward", "1:2")
     else:
         table.add_row("Setup", "Belum ada; tunggu konfirmasi")
 

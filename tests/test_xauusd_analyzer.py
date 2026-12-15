@@ -62,6 +62,7 @@ class AnalyzerFeatureTests(unittest.TestCase):
             display_result(result, "60min", console)
 
             self.assertIn(signal, output.getvalue())
+            self.assertNotIn("Risk/reward", output.getvalue())
 
     def test_premium_theme_defines_gold_accent_and_signal_colors(self):
         console = make_console()
