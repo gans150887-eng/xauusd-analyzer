@@ -1,6 +1,6 @@
 # XAU/USD Analyzer
 
-Analisis teknikal XAU/USD berbasis candle intraday Twelve Data. Terminal Rich menampilkan sinyal BUY/SELL atau WAIT, grafik harga teks, EMA20/EMA50, RSI14, ATR14, MACD, dan Bollinger Bands. Sinyal tetap mengikuti aturan EMA/RSI; MACD dan Bollinger Bands hanya informasi tambahan. Entry sinyal memakai penutupan candle terakhir yang sudah lengkap; SL memakai 1,5x ATR dan TP memakai 3x ATR. Tampilan tidak mencantumkan rasio risk/reward.
+Analisis teknikal XAU/USD berbasis candle intraday Twelve Data. Terminal Rich menampilkan sinyal BUY/SELL atau WAIT, grafik harga teks, EMA20/EMA50, RSI14, ATR14, ADX14, MACD, dan Bollinger Bands. Sinyal BUY/SELL mengikuti EMA/RSI dan hanya aktif saat ADX14 >= 20; ADX di bawah 20 dianggap sideways dan menghasilkan WAIT. MACD dan Bollinger Bands hanya informasi tambahan. Entry sinyal memakai penutupan candle terakhir yang sudah lengkap; SL memakai 1,5x ATR dan TP memakai 3x ATR. Tampilan tidak mencantumkan rasio risk/reward.
 
 Tampilan terminal memakai palet gelap cyan/emas dengan BUY hijau, SELL merah, dan WAIT kuning. Font CLI mengikuti pengaturan terminal yang digunakan dan tidak dapat diganti oleh Rich.
 

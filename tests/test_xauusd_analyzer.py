@@ -16,6 +16,7 @@ from xauusd_analyzer import (
     make_console,
     PREMIUM_THEME,
     render_close_chart,
+    signal_for,
     test_api_connection,
     validate_bars,
 )
@@ -32,6 +33,7 @@ class AnalyzerFeatureTests(unittest.TestCase):
             "ema50": 2290.0,
             "rsi14": 55.0,
             "atr14": 2.0,
+            "adx14": 25.0,
             "macd": 1.0,
             "macd_signal": 0.8,
             "bb_upper": 2310.0,
@@ -39,6 +41,7 @@ class AnalyzerFeatureTests(unittest.TestCase):
             "entry": 2300.0,
             "stop_loss": 2297.0,
             "take_profit": 2306.0,
+            "signal_reason": None,
             "bars": pd.DataFrame({"close": [2298.0, 2301.0, 2300.0]}),
         }
 
@@ -46,6 +49,11 @@ class AnalyzerFeatureTests(unittest.TestCase):
             result = {
                 **base_result,
                 "signal": signal,
+                "signal_reason": (
+                    "Sideways (ADX < 20); tunggu konfirmasi"
+                    if signal == "WAIT"
+                    else None
+                ),
                 "entry": None if signal == "WAIT" else base_result["entry"],
                 "stop_loss": None if signal == "WAIT" else base_result["stop_loss"],
                 "take_profit": None if signal == "WAIT" else base_result["take_profit"],
@@ -72,6 +80,22 @@ class AnalyzerFeatureTests(unittest.TestCase):
         self.assertEqual(console.get_style("positive").color.name, "green")
         self.assertEqual(console.get_style("negative").color.name, "red")
         self.assertEqual(console.get_style("neutral").color.name, "yellow")
+
+    def test_sideways_adx_forces_wait_even_when_ema_rsi_indicate_buy(self):
+        row = pd.Series(
+            {
+                "ema20": 101.0,
+                "ema50": 100.0,
+                "close": 102.0,
+                "rsi14": 60.0,
+                "adx14": 19.9,
+            }
+        )
+
+        self.assertEqual(signal_for(row), "WAIT")
+
+        row["adx14"] = 20.0
+        self.assertEqual(signal_for(row), "BUY")
 
     def test_accurate_connection_reports_accessible_database_count(self):
         response = unittest.mock.Mock()
@@ -478,6 +502,7 @@ class AnalyzerFeatureTests(unittest.TestCase):
         result = add_indicators(bars)
 
         self.assertIn("macd_signal", result)
+        self.assertIn("adx14", result)
         self.assertIn("bb_upper", result)
         self.assertIn("bb_lower", result)
         self.assertGreater(result["bb_upper"].iloc[-1], result["bb_lower"].iloc[-1])
@@ -502,6 +527,7 @@ class AnalyzerFeatureTests(unittest.TestCase):
                 "ema20": [99.0] * 52,
                 "ema50": [98.0] * 52,
                 "rsi14": [60.0] * 52,
+                "adx14": [25.0] * 52,
                 "atr14": [2.0] * 52,
             },
             index=index,

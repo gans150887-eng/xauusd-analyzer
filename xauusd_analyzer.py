@@ -37,6 +37,7 @@ TWELVE_DATA_OUTPUTSIZES = {
     "compact": 100,
     "full": 5000,
 }
+SIDEWAYS_ADX_THRESHOLD = 20.0
 PREMIUM_THEME = Theme(
     {
         "primary": "bold cyan",
@@ -195,6 +196,29 @@ def add_indicators(bars: pd.DataFrame) -> pd.DataFrame:
     result["atr14"] = true_range.ewm(
         alpha=1 / 14, min_periods=14, adjust=False
     ).mean()
+    upward_move = high.diff()
+    downward_move = -low.diff()
+    positive_dm = upward_move.where(
+        (upward_move > downward_move) & (upward_move > 0),
+        0.0,
+    )
+    negative_dm = downward_move.where(
+        (downward_move > upward_move) & (downward_move > 0),
+        0.0,
+    )
+    smooth_positive_dm = positive_dm.ewm(
+        alpha=1 / 14, min_periods=14, adjust=False
+    ).mean()
+    smooth_negative_dm = negative_dm.ewm(
+        alpha=1 / 14, min_periods=14, adjust=False
+    ).mean()
+    positive_di = 100 * smooth_positive_dm / result["atr14"]
+    negative_di = 100 * smooth_negative_dm / result["atr14"]
+    di_sum = (positive_di + negative_di).replace(0, float("nan"))
+    dx = (100 * (positive_di - negative_di).abs() / di_sum).fillna(0)
+    result["adx14"] = dx.ewm(
+        alpha=1 / 14, min_periods=14, adjust=False
+    ).mean()
     result["macd"] = close.ewm(span=12, adjust=False).mean() - close.ewm(
         span=26, adjust=False
     ).mean()
@@ -207,6 +231,8 @@ def add_indicators(bars: pd.DataFrame) -> pd.DataFrame:
 
 
 def signal_for(row: pd.Series) -> str:
+    if pd.isna(row["adx14"]) or row["adx14"] < SIDEWAYS_ADX_THRESHOLD:
+        return "WAIT"
     if (
         row["ema20"] > row["ema50"]
         and row["close"] > row["ema20"]
@@ -230,7 +256,11 @@ def analyze(bars: pd.DataFrame) -> dict:
     slow = float(current["ema50"])
     current_rsi = float(current["rsi14"])
     current_atr = float(current["atr14"])
-    if not all(pd.notna(value) for value in (price, fast, slow, current_rsi, current_atr)):
+    current_adx = float(current["adx14"])
+    if not all(
+        pd.notna(value)
+        for value in (price, fast, slow, current_rsi, current_atr, current_adx)
+    ):
         raise RuntimeError("Unable to calculate indicators from the returned price data.")
     if current_atr <= 0:
         raise RuntimeError("ATR is zero; entry levels cannot be calculated.")
@@ -244,6 +274,13 @@ def analyze(bars: pd.DataFrame) -> dict:
         take_profit = price - (3.0 * current_atr)
     else:
         stop_loss = take_profit = None
+    signal_reason = (
+        f"Sideways (ADX < {SIDEWAYS_ADX_THRESHOLD:g}); tunggu konfirmasi"
+        if current_adx < SIDEWAYS_ADX_THRESHOLD
+        else "Belum ada setup; tunggu konfirmasi"
+        if signal == "WAIT"
+        else None
+    )
 
     return {
         "signal": signal,
@@ -253,6 +290,7 @@ def analyze(bars: pd.DataFrame) -> dict:
         "ema50": slow,
         "rsi14": current_rsi,
         "atr14": current_atr,
+        "adx14": current_adx,
         "macd": float(current["macd"]),
         "macd_signal": float(current["macd_signal"]),
         "bb_upper": float(current["bb_upper"]),
@@ -262,6 +300,7 @@ def analyze(bars: pd.DataFrame) -> dict:
         "entry": price if signal != "WAIT" else None,
         "stop_loss": stop_loss,
         "take_profit": take_profit,
+        "signal_reason": signal_reason,
     }
 
 
@@ -421,6 +460,7 @@ def display_result(
     table.add_row("EMA 50", f"{result['ema50']:.2f}")
     table.add_row("RSI 14", f"{result['rsi14']:.1f}")
     table.add_row("ATR 14", f"{result['atr14']:.2f}")
+    table.add_row("ADX 14", f"{result['adx14']:.1f}")
     table.add_row("MACD / signal", f"{result['macd']:.3f} / {result['macd_signal']:.3f}")
     table.add_row("Bollinger atas", f"{result['bb_upper']:.2f}")
     table.add_row("Bollinger bawah", f"{result['bb_lower']:.2f}")
@@ -429,7 +469,7 @@ def display_result(
         table.add_row("Stop loss", f"{result['stop_loss']:.2f}")
         table.add_row("Take profit", f"{result['take_profit']:.2f}")
     else:
-        table.add_row("Setup", "Belum ada; tunggu konfirmasi")
+        table.add_row("Setup", result["signal_reason"])
 
     candle_time = result["timestamp"].strftime("%Y-%m-%d %H:%M UTC")
     console.print(
